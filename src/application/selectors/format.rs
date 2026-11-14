@@ -41,6 +41,7 @@ pub fn display_source_label(raw: &str) -> String {
         "grok api" => t!("provider.source_label.grok_api").to_string(),
         "zcode api" => t!("provider.source_label.zcode_api").to_string(),
         "newapi api" => t!("provider.source_label.newapi_api").to_string(),
+        "script" => t!("provider.source_label.script").to_string(),
         "merged" => t!("provider.source_label.merged").to_string(),
         "" => t!("provider.source_label.auto").to_string(),
         _ if raw.ends_with(" cli") => t!("provider.source_label.custom_cli").to_string(),
@@ -660,6 +661,7 @@ mod tests {
         assert_eq!(display_source_label("cline api"), "Cline API");
         assert_eq!(display_source_label("grok api"), "Grok");
         assert_eq!(display_source_label("zcode api"), "ZCode");
+        assert_eq!(display_source_label("script"), "Custom script");
     }
 
     #[test]

@@ -9,6 +9,8 @@
 use crate::models::newapi::{newapi_provider_id, NewApiConfig, NewApiEditData};
 use crate::models::{format_divisor_value, ScriptProviderConfig};
 
+use super::{NEWAPI_SOURCE_LABEL, SCRIPT_SOURCE_LABEL};
+
 /// 转义 YAML 双引号字符串中的特殊字符
 ///
 /// YAML 双引号字符串中需要转义的关键字符：
@@ -66,7 +68,7 @@ metadata:
   brand_name: "NewAPI Relay"
   dashboard_url: "/"
   account_hint: "NewAPI account"
-  source_label: "newapi api"
+  source_label: "{source_label}"
 
 plan:
   mode: first_success
@@ -98,6 +100,7 @@ plan:
         cookie = cookie_escaped,
         headers = headers_block,
         divisor = divisor_text,
+        source_label = escape_yaml_double_quoted(NEWAPI_SOURCE_LABEL),
     )
 }
 
@@ -109,7 +112,7 @@ pub(crate) fn generate_script_provider_yaml(
     let display_name = escape_yaml_double_quoted(&config.display_name);
     let interpreter = escape_yaml_double_quoted(&config.interpreter);
     let script_path = escape_yaml_double_quoted(&script_path.to_string_lossy());
-    let source_label = escape_yaml_double_quoted("script");
+    let source_label = escape_yaml_double_quoted(SCRIPT_SOURCE_LABEL);
     let detail_unit_path = escape_yaml_double_quoted("unit");
 
     format!(

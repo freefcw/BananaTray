@@ -1,6 +1,8 @@
 mod cloud_source;
 
 use super::codeium_family::{self, ANTIGRAVITY_SPEC};
+#[cfg(test)]
+use super::codeium_family::{LOCAL_API_SOURCE_LABEL, LOCAL_CACHE_SOURCE_LABEL};
 use super::ProviderError;
 use super::{AiProvider, ProviderCapabilities, ProviderExecutionContext, ProviderResult};
 use crate::models::RefreshData;
@@ -109,9 +111,36 @@ fn cloud_auth_error(err: &anyhow::Error) -> Option<ProviderError> {
 impl ProviderCapabilities for AntigravityProvider {}
 
 #[cfg(test)]
+fn assert_source_labels_are_translated() {
+    use crate::application::display_source_label;
+    use crate::models::test_helpers::setup_test_locale;
+
+    let _locale_guard = setup_test_locale();
+    let custom_fallback = display_source_label("no-such-source-label");
+    let cli_fallback = display_source_label("no-such cli");
+    for raw in [
+        ANTIGRAVITY_SPEC.source_label,
+        cloud_source::CLOUD_API_SOURCE_LABEL,
+        LOCAL_API_SOURCE_LABEL,
+        LOCAL_CACHE_SOURCE_LABEL,
+    ] {
+        let label = display_source_label(raw);
+        assert!(
+            label != custom_fallback && label != cli_fallback,
+            "Antigravity source_label {raw:?} 未收录，会回落到通用文案 {label:?}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{FailureAdvice, QuotaInfo, QuotaType};
+    #[test]
+    fn dynamic_source_labels_have_their_own_translation() {
+        super::assert_source_labels_are_translated();
+    }
+
     #[test]
     fn test_classify_unavailable_maps_both_sources_missing() {
         let err = ProviderError::unavailable(ANTIGRAVITY_SPEC.unavailable_message);
@@ -191,7 +220,7 @@ mod tests {
             None,
             None,
         )
-        .with_source_label("local api")
+        .with_source_label(LOCAL_API_SOURCE_LABEL)
     }
 
     #[test]
@@ -219,7 +248,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(data.source_label, Some("local api".to_string()));
+        assert_eq!(data.source_label, Some(LOCAL_API_SOURCE_LABEL.to_string()));
         assert!(data.quotas.iter().any(|q| q.stable_key == "live-daily"));
     }
 
@@ -228,7 +257,7 @@ mod tests {
         let data = refresh_antigravity_with_sources(
             || Err(anyhow::anyhow!("cloud unavailable")),
             || Err(anyhow::anyhow!("live unavailable")),
-            || Ok(live_quota().with_source_label("local cache")),
+            || Ok(live_quota().with_source_label(LOCAL_CACHE_SOURCE_LABEL)),
         )
         .unwrap();
 

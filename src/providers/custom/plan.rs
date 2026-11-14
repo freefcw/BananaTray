@@ -144,7 +144,7 @@ impl CompiledPlan {
             );
         }
 
-        Ok(merged.with_source_label("merged"))
+        Ok(merged.with_source_label(super::MERGED_SOURCE_LABEL.to_string()))
     }
 
     fn execute_step(

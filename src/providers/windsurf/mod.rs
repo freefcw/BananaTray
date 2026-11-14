@@ -1,6 +1,8 @@
 mod seat_source;
 
 use super::codeium_family::{self, WINDSURF_SPEC};
+#[cfg(test)]
+use super::codeium_family::{LOCAL_API_SOURCE_LABEL, LOCAL_CACHE_SOURCE_LABEL};
 use super::ProviderError;
 use super::{AiProvider, ProviderCapabilities, ProviderExecutionContext, ProviderResult};
 use crate::models::{QuotaInfo, RefreshData};
@@ -157,9 +159,37 @@ fn merge_seat_and_cache_quotas(seat_data: &RefreshData, cache_data: &RefreshData
 impl ProviderCapabilities for WindsurfProvider {}
 
 #[cfg(test)]
+fn assert_source_labels_are_translated() {
+    use crate::application::display_source_label;
+    use crate::models::test_helpers::setup_test_locale;
+
+    let _locale_guard = setup_test_locale();
+    let custom_fallback = display_source_label("no-such-source-label");
+    let cli_fallback = display_source_label("no-such cli");
+    for raw in [
+        WINDSURF_SPEC.source_label,
+        SEAT_API_SOURCE_LABEL,
+        SEAT_AND_CACHE_SOURCE_LABEL,
+        LOCAL_API_SOURCE_LABEL,
+        LOCAL_CACHE_SOURCE_LABEL,
+    ] {
+        let label = display_source_label(raw);
+        assert!(
+            label != custom_fallback && label != cli_fallback,
+            "Windsurf source_label {raw:?} 未收录，会回落到通用文案 {label:?}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{QuotaInfo, QuotaLabelSpec, QuotaType};
+
+    #[test]
+    fn dynamic_source_labels_have_their_own_translation() {
+        super::assert_source_labels_are_translated();
+    }
 
     fn daily_quota(used: f64) -> QuotaInfo {
         QuotaInfo::with_key(
@@ -245,7 +275,7 @@ mod tests {
             Some("live@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local api");
+        .with_source_label(LOCAL_API_SOURCE_LABEL);
 
         let data = refresh_windsurf_with_sources(
             || Ok(seat_data.clone()),
@@ -273,7 +303,7 @@ mod tests {
             Some("live@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local api");
+        .with_source_label(LOCAL_API_SOURCE_LABEL);
 
         let data = refresh_windsurf_with_sources(
             || Err(anyhow::anyhow!("seat unavailable")),
@@ -303,7 +333,7 @@ mod tests {
             Some("seat@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local cache");
+        .with_source_label(LOCAL_CACHE_SOURCE_LABEL);
 
         let data = refresh_windsurf_with_sources(
             || Ok(seat_data.clone()),
@@ -337,7 +367,7 @@ mod tests {
             Some("test@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local cache");
+        .with_source_label(LOCAL_CACHE_SOURCE_LABEL);
 
         let merged = merge_seat_and_cache_quotas(&seat_data, &cache_data);
 
@@ -381,7 +411,7 @@ mod tests {
             Some("test@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local cache");
+        .with_source_label(LOCAL_CACHE_SOURCE_LABEL);
 
         let merged = merge_seat_and_cache_quotas(&seat_data, &cache_data);
 
@@ -400,7 +430,7 @@ mod tests {
             Some("cached@example.com".to_string()),
             Some("Pro".to_string()),
         )
-        .with_source_label("local cache");
+        .with_source_label(LOCAL_CACHE_SOURCE_LABEL);
 
         let merged = merge_seat_and_cache_quotas(&seat_data, &cache_data);
 

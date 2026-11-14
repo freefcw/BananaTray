@@ -27,6 +27,10 @@ mod script_provider_lifecycle;
 mod url;
 mod validate;
 
+pub(crate) const NEWAPI_SOURCE_LABEL: &str = "newapi api";
+pub(crate) const SCRIPT_SOURCE_LABEL: &str = "script";
+pub(crate) const MERGED_SOURCE_LABEL: &str = "merged";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::providers::custom) enum CustomProviderOrigin {
     NewApi,
@@ -46,3 +50,28 @@ impl CustomProviderOrigin {
 }
 
 pub use loader::load_custom_providers;
+
+#[cfg(test)]
+mod source_label_tests {
+    use super::{MERGED_SOURCE_LABEL, NEWAPI_SOURCE_LABEL, SCRIPT_SOURCE_LABEL};
+    use crate::application::display_source_label;
+    use crate::models::test_helpers::setup_test_locale;
+
+    #[test]
+    fn generated_source_labels_have_their_own_translation() {
+        let _locale_guard = setup_test_locale();
+        let custom_fallback = display_source_label("no-such-source-label");
+        let cli_fallback = display_source_label("no-such cli");
+        for raw in [
+            NEWAPI_SOURCE_LABEL,
+            SCRIPT_SOURCE_LABEL,
+            MERGED_SOURCE_LABEL,
+        ] {
+            let label = display_source_label(raw);
+            assert!(
+                label != custom_fallback && label != cli_fallback,
+                "custom source_label {raw:?} 未收录，会回落到通用文案 {label:?}"
+            );
+        }
+    }
+}
