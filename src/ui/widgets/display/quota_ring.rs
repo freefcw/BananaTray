@@ -1,7 +1,8 @@
 //! 圆圈样式的配额卡：顶栏沿用圆点、标题和状态，圆环里只放数字，右边是用量历史折线。
 //!
-//! 顶栏占掉一截高度后，圆环仍尽量大，让数字成为环里唯一的内容。折线不再把窗口加高。
-//! 弧从 12 点顺时针画，长度跟当前「剩余 / 已用」数字一致。纯余额没有总量，画虚线环区分。
+//! 顶栏占掉一截高度后，圆环仍尽量大，让数字成为环里唯一的内容。平时折线不再把窗口加高；
+//! 点开后圆环那一行换成整行宽、一张卡高的折线。弧从 12 点顺时针画，长度跟当前
+//! 「剩余 / 已用」数字一致。纯余额没有总量，画虚线环区分。
 
 use crate::application::{
     format_quota_card_detail_text, format_quota_card_display_text, format_quota_card_has_unit,
@@ -11,8 +12,8 @@ use crate::application::{
 use crate::models::{PopupLayout, QuotaDisplayMode, StatusLevel};
 use crate::theme::Theme;
 use gpui::{
-    canvas, div, point, px, relative, Bounds, Div, FontWeight, Hsla, IntoElement, ParentElement,
-    PathBuilder, Pixels, Styled, Window,
+    canvas, div, point, px, relative, Bounds, Div, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, PathBuilder, Pixels, Styled, Window,
 };
 
 /// 圆环卡片把上下内边距收到 10px，给顶栏留位后圆环仍是 80px，整张卡落在 `CARD_HEIGHT` 里。
@@ -47,7 +48,8 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
     let detail_text = format_quota_card_detail_text(quota_view);
     let status_label = format_quota_status_label(quota_view.status_level);
     let hover_bg = theme.bg.card_inner_hovered;
-    let chart = history.map(|history| history.chart);
+    let expanded = history.as_ref().is_some_and(|history| history.expanded);
+    let chart = history.as_ref().map(|history| history.chart);
     let header_detail = chart.is_some().then_some(if !detail_text.is_empty() {
         detail_text.as_str()
     } else {
@@ -63,7 +65,7 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
         StatusLevel::Yellow | StatusLevel::Red => Some(fill),
     };
 
-    super::quota_bar::render_quota_card_frame(quota, theme, hover_bg)
+    let mut card = super::quota_bar::render_quota_card_frame(quota, theme, hover_bg)
         .py(px(RING_PAD_Y))
         .child(super::quota_bar::render_quota_header_row(
             quota_view,
@@ -72,23 +74,56 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
             header_detail,
             theme,
             on_hide,
+        ));
+    if expanded {
+        if let Some(history) = history {
+            card = card.child(render_expanded_chart(history, primary_line_color, theme));
+        }
+        return card;
+    }
+    card.child(
+        div()
+            .w_full()
+            .mt(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(render_ring(&ring_content, track, fill, theme))
+            .child(render_ring_side(
+                chart,
+                history.and_then(|history| history.on_toggle),
+                primary_line_color,
+                &mode_label,
+                &detail_text,
+                theme,
+            )),
+    )
+}
+
+fn render_expanded_chart(
+    history: super::quota_bar::QuotaCardHistory<'_>,
+    primary_line_color: Option<Hsla>,
+    theme: &Theme,
+) -> gpui::Stateful<Div> {
+    let mut chart = div()
+        .id(gpui::ElementId::Name(
+            format!("quota-history-{}", history.chart.quota_key).into(),
         ))
-        .child(
-            div()
-                .w_full()
-                .mt(px(6.0))
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                .child(render_ring(&ring_content, track, fill, theme))
-                .child(render_ring_side(
-                    chart,
-                    primary_line_color,
-                    &mode_label,
-                    &detail_text,
-                    theme,
-                )),
-        )
+        .mt(px(6.0));
+    if let Some(on_toggle) = history.on_toggle {
+        chart = chart
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, on_toggle);
+    }
+    chart.child(super::render_history_line_chart_with_options(
+        history.chart,
+        PopupLayout::CARD_HISTORY_EXPANDED_PLOT_HEIGHT,
+        super::HistoryChartOptions {
+            primary_line_color,
+            suppress_flat_y_tick: false,
+        },
+        theme,
+    ))
 }
 
 fn render_ring(content: &RingContent<'_>, track: Hsla, fill: Hsla, theme: &Theme) -> Div {
@@ -151,6 +186,7 @@ fn render_ring_value(content: &RingContent<'_>, theme: &Theme) -> Div {
 
 fn render_ring_side(
     history: Option<&HistoryChartView>,
+    on_toggle: Option<super::quota_bar::QuotaChartToggleHandler>,
     primary_line_color: Option<Hsla>,
     mode_label: &str,
     detail_text: &str,
@@ -159,8 +195,19 @@ fn render_ring_side(
     let mut side = div().flex_1().min_w_0().flex().flex_col();
     if let Some(history) = history {
         let plot = (RING_SIZE - PopupLayout::CARD_HISTORY_AXIS_CHROME).max(28.0);
-        return side.child(div().h(px(RING_SIZE)).overflow_hidden().child(
-            super::render_history_line_chart_with_options(
+        let mut chart_wrap = div()
+            .id(gpui::ElementId::Name(
+                format!("quota-history-{}", history.quota_key).into(),
+            ))
+            .h(px(RING_SIZE))
+            .overflow_hidden();
+        if let Some(on_toggle) = on_toggle {
+            chart_wrap = chart_wrap
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, on_toggle);
+        }
+        return side.child(
+            chart_wrap.child(super::render_history_line_chart_with_options(
                 history,
                 plot,
                 super::HistoryChartOptions {
@@ -168,8 +215,8 @@ fn render_ring_side(
                     suppress_flat_y_tick: true,
                 },
                 theme,
-            ),
-        ));
+            )),
+        );
     }
 
     // 没有折线时右侧整块是空的：放上「剩余 / 已用 / 余额」说明圆环里的数字是什么，

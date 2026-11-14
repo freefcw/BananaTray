@@ -79,12 +79,12 @@ pub struct ProviderPanelViewState {
     pub stale_failure: Option<Box<StaleFailureViewState>>,
     pub body: ProviderBodyViewState,
     pub quota_display_mode: QuotaDisplayMode,
-    /// 配额卡画法。圆圈样式把折线放在圆环右侧，不再加高窗口。
+    /// 配额卡画法。圆圈样式平时把折线放在圆环右侧；点开放大后折线变成一张卡的高度。
     pub quota_card_style: QuotaCardStyle,
     /// 配额卡内嵌用量折线（近 24 小时或本周期，跟「卡片折线」设置走）；
     /// 无成功样本或尚未加载时为空，UI 不渲染。
     pub history_charts: Vec<HistoryChartView>,
-    /// 这个 provider 里被点开放大的折线对应的 quota_key。圆圈样式不使用。
+    /// 这个 provider 里被点开放大的折线对应的 quota_key。
     pub expanded_history_keys: Vec<String>,
     /// Codex 可兑换限流重置。不是配额卡。
     ///

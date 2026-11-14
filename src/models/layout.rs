@@ -61,17 +61,29 @@ impl PopupLayout {
     pub const CARD_HISTORY_CHART_HEIGHT: f32 =
         Self::CARD_HISTORY_PLOT_HEIGHT + Self::CARD_HISTORY_AXIS_CHROME;
 
-    /// 线条样式点开放大后的绘图区高度，不含坐标文字。
-    pub const CARD_HISTORY_EXPANDED_PLOT_HEIGHT: f32 = 110.0;
-    /// 放大的折线比平时多出的高度。
-    pub const CARD_HISTORY_EXPANDED_EXTRA: f32 =
-        Self::CARD_HISTORY_EXPANDED_PLOT_HEIGHT - Self::CARD_HISTORY_PLOT_HEIGHT;
-
     /// 一张有折线的配额卡比 `CARD_HEIGHT` 多出来的高度。
     ///
     /// 线条样式把折线放在卡片底部：卡片是 `flex_col` + `gap(6)`，多一个图表子节点就多一段
-    /// 6px 间距，再加上图表自身高度。圆圈样式把折线放在圆环右侧，详情在顶栏，不再加这段。
+    /// 6px 间距，再加上图表自身高度。圆圈样式平时把折线放在圆环右侧，详情在顶栏，不再加这段；
+    /// 点开放大另加 `expanded_history_extra`。
     pub const CARD_HISTORY_EXTRA: f32 = 6.0 + Self::CARD_HISTORY_CHART_HEIGHT;
+
+    /// 圆圈样式的圆环直径，也是圆环那一行的高度。
+    pub const CARD_RING_SIZE: f32 = 80.0;
+    /// 点开放大后的绘图区高度：加上坐标文字，整张折线正好是一张配额卡的高度。
+    pub const CARD_HISTORY_EXPANDED_PLOT_HEIGHT: f32 =
+        Self::CARD_HEIGHT - Self::CARD_HISTORY_AXIS_CHROME;
+
+    /// 点开放大比平时多出的高度。放大只换掉折线所在的那一块（线条样式是底部折线，
+    /// 圆圈样式是整行圆环），其余行不动，所以差值只看被换掉那块的固定高度。
+    pub const fn expanded_history_extra(ring: bool) -> f32 {
+        let replaced = if ring {
+            Self::CARD_RING_SIZE
+        } else {
+            Self::CARD_HISTORY_CHART_HEIGHT
+        };
+        Self::CARD_HEIGHT - replaced
+    }
 
     /// 卡片之间的间距: h(8.0) spacer
     pub const CARD_SPACER: f32 = 8.0;
@@ -307,6 +319,19 @@ mod tests {
     #[test]
     fn test_popup_height_clamps_to_maximum() {
         assert_eq!(compute_popup_height_for_quotas(20), PopupLayout::MAX_HEIGHT);
+    }
+
+    #[test]
+    fn expanded_history_grows_by_replaced_block() {
+        assert!(
+            (PopupLayout::CARD_HISTORY_EXPANDED_PLOT_HEIGHT
+                + PopupLayout::CARD_HISTORY_AXIS_CHROME
+                - PopupLayout::CARD_HEIGHT)
+                .abs()
+                < f32::EPSILON
+        );
+        assert_eq!(PopupLayout::expanded_history_extra(false), 65.0);
+        assert_eq!(PopupLayout::expanded_history_extra(true), 49.0);
     }
 
     #[test]

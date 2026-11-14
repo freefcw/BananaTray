@@ -99,7 +99,8 @@ pub enum AppAction {
     PopupVisibilityChanged(bool),
     /// 切换 Overview 面板中某个 Provider 的展开/折叠状态（进程内记忆，不持久化）
     ToggleOverviewExpanded(ProviderId),
-    /// 切换托盘配额卡内嵌折线的放大状态（进程内记忆，不持久化）
+    /// 切换托盘配额卡内嵌折线的放大状态（进程内记忆，不持久化）。
+    /// 放大后折线变成一张卡的高度，再点一次收回。
     ToggleHistoryChartExpanded {
         provider_id: ProviderId,
         quota_key: String,

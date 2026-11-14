@@ -38,7 +38,7 @@ pub(in crate::ui::widgets::display) fn render_quota_card_frame(
 /// 卡片“隐藏”按钮的点击回调。
 pub(crate) type QuotaHideHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
-/// 配额卡内嵌折线。`on_toggle` 为 `None` 时不能点开放大（设置页）；圆圈样式忽略放大。
+/// 配额卡内嵌折线。`on_toggle` 为 `None` 时不能点开放大（设置页）。
 pub(crate) struct QuotaCardHistory<'a> {
     pub chart: &'a HistoryChartView,
     pub expanded: bool,
@@ -284,9 +284,9 @@ pub(crate) fn render_quota_card(
 /// Lumina Bar 风格的 quota 卡片。
 ///
 /// `history` 有值时把折线画在卡片底部，不再另起标题。
-/// 点击折线可放大 / 收起（`on_toggle` 有值时）；放大后高度多
-/// `PopupLayout::CARD_HISTORY_EXPANDED_EXTRA`。
-/// 高度增量见 `PopupLayout::CARD_HISTORY_EXTRA`（卡片 `gap(6)` + 图表高度）。
+/// 点击折线可放大 / 收起（`on_toggle` 有值时）：放大后折线变成一张卡的高度，
+/// 其余行不变；高度增量见 `PopupLayout::CARD_HISTORY_EXTRA` /
+/// `PopupLayout::expanded_history_extra`。
 fn render_quota_bar(
     quota_view: &QuotaDisplayViewState,
     theme: &Theme,

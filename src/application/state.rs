@@ -198,7 +198,7 @@ pub struct AppSession {
     /// 配额卡内嵌折线被点开放大的 `(provider id_key, quota_key)` 集合。
     ///
     /// 和 `overview_expanded` 一样只活在本次进程内，不持久化：
-    /// 应用重启后回到未放大状态；圆圈样式不使用这个状态。
+    /// 应用重启后回到未放大状态。两种额度样式都使用这个状态。
     pub expanded_history_charts: std::collections::HashSet<(String, String)>,
     /// 已保存、等下一次 `ProvidersReloaded` 再刷新的自定义 Provider。
     ///
@@ -936,24 +936,27 @@ pub fn compute_popup_height(
 /// 托盘配额卡里内嵌折线占用的额外高度。
 ///
 /// 只算当前 provider 页上、可见配额里、至少两个点的序列。加载中、刷新中、
-/// 空状态，以及设置页 / Overview，都不加高。圆圈样式的折线在圆环右侧、详情在顶栏，
-/// 不为折线加高。线条样式下被点开放大的折线再加 `CARD_HISTORY_EXPANDED_EXTRA`；
-/// 放大标记指向一条当前没有折线的配额时不加高。
+/// 空状态，以及设置页 / Overview，都不加高。平时只有线条样式为折线加高
+/// （圆圈样式的折线放在圆环右侧，不占新高度）；点开放大时两种样式都在平时
+/// 高度上按被替换那块的差值再加高。放大标记指向一条当前没有折线的配额时不加高。
 fn popup_embedded_history_extra(session: &AppSession) -> f32 {
-    if session.settings.display.quota_card_style == QuotaCardStyle::Ring {
-        return 0.0;
-    }
     let NavTab::Provider(id) = &session.nav.active_tab else {
         return 0.0;
+    };
+    let ring = session.settings.display.quota_card_style == QuotaCardStyle::Ring;
+    let collapsed = if ring {
+        0.0
+    } else {
+        crate::models::PopupLayout::CARD_HISTORY_EXTRA
     };
     embedded_history_quota_keys(session)
         .iter()
         .map(|key| {
-            let mut extra = crate::models::PopupLayout::CARD_HISTORY_EXTRA;
             if session.is_history_chart_expanded(id, key) {
-                extra += crate::models::PopupLayout::CARD_HISTORY_EXPANDED_EXTRA;
+                collapsed + crate::models::PopupLayout::expanded_history_extra(ring)
+            } else {
+                collapsed
             }
-            extra
         })
         .sum()
 }
