@@ -388,6 +388,7 @@ schema_version: 2
 metadata:
   display_name: "Script"
   brand_name: "Custom Script"
+  source_label: "script"
 plan:
   steps:
     - name: "script"

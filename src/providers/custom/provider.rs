@@ -19,6 +19,7 @@ pub struct CustomProvider {
 
 impl CustomProvider {
     pub fn new(def: CustomProviderDef) -> Result<Self> {
+        super::validate::validate(&def)?;
         let plan = CompiledPlan::compile(&def.plan)?;
         Ok(Self { def, plan })
     }

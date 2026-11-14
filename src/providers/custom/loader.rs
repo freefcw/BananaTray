@@ -80,7 +80,6 @@ pub fn load_from_dir(dir: &Path) -> Vec<CustomProvider> {
 
 fn load_one(path: &Path) -> Result<CustomProvider> {
     let def = read_provider_def(path)?;
-    validate(&def)?;
     CustomProvider::new(def)
 }
 
@@ -117,7 +116,9 @@ pub(super) fn read_provider_def(path: &Path) -> Result<CustomProviderDef> {
 /// 门控与 locator 一致：纯 lib（--no-default-features）构建没有定位场景。
 #[cfg(any(feature = "app", test))]
 pub(super) fn parse_provider_def(content: &str) -> Result<CustomProviderDef> {
-    Ok(parse_with_optional_migration(content)?.0)
+    let def = parse_with_optional_migration(content)?.0;
+    validate(&def)?;
+    Ok(def)
 }
 
 fn parse_with_optional_migration(content: &str) -> Result<(CustomProviderDef, Option<String>)> {
@@ -291,6 +292,35 @@ mod tests {
         let mut def = make_minimal_def();
         def.id = String::new();
         assert!(validate(&def).is_err());
+    }
+
+    #[test]
+    fn test_validate_rejects_handwritten_reserved_id_suffix() {
+        for reserved in ["relay:newapi", "tool:script"] {
+            let mut def = make_minimal_def();
+            def.id = reserved.to_string();
+            let error = validate(&def).unwrap_err().to_string();
+            assert!(
+                error.contains("reserved suffix"),
+                "unexpected error: {error}"
+            );
+            assert!(error.contains(reserved));
+        }
+    }
+
+    #[test]
+    fn test_validate_keeps_settings_generated_reserved_ids() {
+        let mut newapi = make_minimal_def();
+        newapi.id = "relay:newapi".to_string();
+        newapi.metadata.brand_name = "NewAPI Relay".to_string();
+        newapi.metadata.source_label.clear();
+        assert!(validate(&newapi).is_ok());
+
+        let mut script = make_minimal_def();
+        script.id = "tool:script".to_string();
+        script.metadata.brand_name = "Custom Script".to_string();
+        script.metadata.source_label = "script".to_string();
+        assert!(validate(&script).is_ok());
     }
 
     #[test]
@@ -862,7 +892,8 @@ parser:
       quota_type: credit
       divisor: 500000
 "#;
-        fs::write(dir.path().join("newapi-anyrouter-top.yaml"), yaml).unwrap();
+        let path = dir.path().join("newapi-anyrouter-top.yaml");
+        fs::write(&path, yaml).unwrap();
         let providers = load_from_dir(dir.path());
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0].id(), "anyrouter-top:newapi");

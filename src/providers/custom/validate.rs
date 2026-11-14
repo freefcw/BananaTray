@@ -12,6 +12,7 @@ use super::schema::{
     AuthDef, CustomProviderDef, HeaderDef, HttpMethodDef, ParserDef, PlanStepDef, RegexQuotaRule,
     SourceDef,
 };
+use super::CustomProviderOrigin;
 
 /// 校验定义的合法性，在加载时 fail-fast
 pub(super) fn validate(def: &CustomProviderDef) -> Result<()> {
@@ -27,6 +28,12 @@ pub(super) fn validate(def: &CustomProviderDef) -> Result<()> {
             def.id
         );
     }
+    if reserved_suffix_without_owned_metadata(def) {
+        anyhow::bail!(
+            "custom provider id '{}' uses a reserved suffix; :newapi and :script belong to providers created by Settings",
+            def.id
+        );
+    }
     if def.metadata.display_name.is_empty() {
         anyhow::bail!("'metadata.display_name' cannot be empty");
     }
@@ -39,6 +46,18 @@ pub(super) fn validate(def: &CustomProviderDef) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn reserved_suffix_without_owned_metadata(def: &CustomProviderDef) -> bool {
+    match CustomProviderOrigin::from_id(&def.id) {
+        // 旧版向导生成的 NewAPI YAML 没有 source_label，迁移后仍应保留。
+        Some(CustomProviderOrigin::NewApi) => def.metadata.brand_name != "NewAPI Relay",
+        Some(CustomProviderOrigin::Script) => {
+            def.metadata.source_label != super::SCRIPT_SOURCE_LABEL
+                || def.metadata.brand_name != "Custom Script"
+        }
+        None => false,
+    }
 }
 
 fn validate_step(step: &PlanStepDef) -> Result<()> {
