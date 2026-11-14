@@ -3,6 +3,8 @@ mod history_chart;
 mod info_row;
 mod provider_icon;
 mod quota_bar;
+#[cfg(all(test, feature = "ui-tests"))]
+mod quota_card_ui_tests;
 mod quota_ring;
 mod reset_card;
 

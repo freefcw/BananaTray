@@ -48,6 +48,20 @@ pub(crate) struct QuotaCardHistory<'a> {
 /// 折线点开放大 / 收起的点击回调。
 pub(crate) type QuotaChartToggleHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
+/// 内嵌折线的外层：`on_toggle` 有值时整块可点，放大 / 收起。
+pub(in crate::ui::widgets::display) fn render_history_toggle_wrap(
+    quota_key: &str,
+    on_toggle: Option<QuotaChartToggleHandler>,
+) -> Stateful<Div> {
+    let wrap = div().id(ElementId::Name(format!("quota-history-{quota_key}").into()));
+    match on_toggle {
+        Some(on_toggle) => wrap
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, on_toggle),
+        None => wrap,
+    }
+}
+
 pub(in crate::ui::widgets::display) fn render_quota_header_row(
     quota_view: &QuotaDisplayViewState,
     badge_color: Hsla,
@@ -332,16 +346,7 @@ fn render_quota_bar(
         } else {
             PopupLayout::CARD_HISTORY_PLOT_HEIGHT
         };
-        let mut chart_wrap = div()
-            .id(ElementId::Name(
-                format!("quota-history-{}", q.stable_key).into(),
-            ))
-            .mt(px(6.0));
-        if let Some(on_toggle) = history.on_toggle {
-            chart_wrap = chart_wrap
-                .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, on_toggle);
-        }
+        let chart_wrap = render_history_toggle_wrap(&q.stable_key, history.on_toggle).mt(px(6.0));
         let primary_line_color = match status {
             StatusLevel::Green => None,
             StatusLevel::Yellow | StatusLevel::Red => Some(fill_color),

@@ -38,6 +38,7 @@ cargo run                  # dev
 cargo build --release      # release
 cargo test --lib                        # tests (MUST use --lib, see below)
 just test-settings-ui      # opt-in GPUI mock-window UI 回归（settings 用量/阈值），无真实配置 I/O
+just test-popup-ui         # opt-in GPUI mock-window UI 回归（托盘配额卡放大前后高度与弹窗高度模型一致）
 cargo clippy               # lint
 cargo fmt                  # format
 just ci-fast               # fast local gate, mirrors the main CI path
