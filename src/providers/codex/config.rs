@@ -15,10 +15,10 @@ const DEFAULT_BASE_URL: &str = "https://chatgpt.com/backend-api";
 /// usage path。官方 chatgpt.com 与自托管域当前共用同一路径（与 CodexBar `codexUsagePath` 一致）。
 const USAGE_PATH: &str = "/wham/usage";
 
-/// 解析并返回最终的 usage API URL。读取 `$CODEX_HOME/config.toml`（默认
-/// `~/.codex/config.toml`），任何阶段失败都回退到默认 URL。
-pub(super) fn resolve_usage_url() -> String {
-    let contents = load_config_contents();
+/// 解析并返回最终的 usage API URL。读取指定 home（默认 `$CODEX_HOME` /
+/// `~/.codex`）下的 `config.toml`，任何阶段失败都回退到默认 URL。
+pub(super) fn resolve_usage_url(home: Option<&std::path::Path>) -> String {
+    let contents = load_config_contents(home);
     let base = resolve_base_url(contents.as_deref());
     assemble_usage_url(&base)
 }
@@ -161,17 +161,20 @@ fn assemble_usage_url(base: &str) -> String {
     format!("{}{}", base, USAGE_PATH)
 }
 
-/// I/O：读取 `$CODEX_HOME/config.toml`，回退到 `~/.codex/config.toml`。
+/// I/O：读取指定 home（默认 `$CODEX_HOME` / `~/.codex`）下的 config.toml。
 /// 文件不存在或读取失败均返回 None，由调用方走默认 URL。
-fn load_config_contents() -> Option<String> {
-    let path = config_path()?;
+fn load_config_contents(home: Option<&std::path::Path>) -> Option<String> {
+    let path = config_path(home)?;
     std::fs::read_to_string(path).ok()
 }
 
 /// 薄 I/O 胶水：从 process env / dirs 拼出实际路径，纯函数部分下沉到
 /// [`build_config_path`] 供单测使用。
-fn config_path() -> Option<PathBuf> {
-    build_config_path(std::env::var("CODEX_HOME").ok(), dirs::home_dir())
+fn config_path(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    match home {
+        Some(dir) => Some(dir.join("config.toml")),
+        None => build_config_path(std::env::var("CODEX_HOME").ok(), dirs::home_dir()),
+    }
 }
 
 /// 纯函数：按 CODEX_HOME / home 推导 config.toml 路径。

@@ -23,10 +23,11 @@ use super::resets;
 const CODEX_BINARY: &str = "codex";
 const RPC_TIMEOUT: Duration = Duration::from_secs(8);
 
-pub(super) fn fetch_via_rpc() -> ProviderResult<ParsedUsage> {
+/// `home` 为账号实例的 `CODEX_HOME`；`None` 时 app-server 用默认登录态。
+pub(super) fn fetch_via_rpc(home: Option<&std::path::Path>) -> ProviderResult<ParsedUsage> {
     let executable = path_resolver::locate_executable(CODEX_BINARY)
         .ok_or_else(|| ProviderError::cli_not_found(CODEX_BINARY))?;
-    let mut client = RpcClient::spawn(&executable)?;
+    let mut client = RpcClient::spawn(&executable, home)?;
     client.initialize()?;
     let rate_limits = client.fetch_rate_limits()?;
     parse_rate_limits(rate_limits)
@@ -40,10 +41,15 @@ struct RpcClient {
 }
 
 impl RpcClient {
-    fn spawn(executable: &str) -> ProviderResult<Self> {
-        let mut child = Command::new(executable)
+    fn spawn(executable: &str, home: Option<&std::path::Path>) -> ProviderResult<Self> {
+        let mut command = Command::new(executable);
+        command
             .args(["-s", "read-only", "-a", "untrusted", "app-server"])
-            .env("PATH", path_resolver::enriched_path())
+            .env("PATH", path_resolver::enriched_path());
+        if let Some(dir) = home {
+            command.env("CODEX_HOME", dir);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

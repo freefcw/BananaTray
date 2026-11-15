@@ -48,7 +48,8 @@ static PERCENT_LEFT_RE: LazyLock<Regex> =
 /// PTY spawn 流程。使用与真正 spawn 相同的解析函数（`locate_executable`），
 /// 以免 macOS GUI 启动（PATH 不含 Homebrew 前缀）下 `which` 失败却其实 runner
 /// 能在 `/opt/homebrew/bin` 等兜底目录里找到 codex，造成伪 CliNotFound。
-pub(super) fn fetch_via_cli() -> ProviderResult<ParsedUsage> {
+/// `home` 为账号实例的 `CODEX_HOME`；`None` 时 CLI 用默认登录态。
+pub(super) fn fetch_via_cli(home: Option<&std::path::Path>) -> ProviderResult<ParsedUsage> {
     ensure_cli_present(CODEX_BINARY)?;
 
     let runner = InteractiveRunner::new();
@@ -71,6 +72,9 @@ pub(super) fn fetch_via_cli() -> ProviderResult<ParsedUsage> {
         // 中观察到，属于防御性。避免以 `/` 开头的 prompt（则会跳 codex 自己的类 slash 命令）。
         auto_responses: default_auto_responses(),
         init_delay: STATUS_INIT_DELAY,
+        environment_overrides: home
+            .map(|dir| vec![("CODEX_HOME".to_string(), dir.display().to_string())])
+            .unwrap_or_default(),
         ..InteractiveOptions::default()
     };
     let result = runner

@@ -32,14 +32,19 @@ pub(super) struct CodexAccount {
     pub account_id: Option<String>,
 }
 
-pub(super) fn auth_path() -> PathBuf {
-    super::config::codex_home_dir()
-        .unwrap_or_else(|| PathBuf::from(".").join(".codex"))
-        .join("auth.json")
+/// `home` 为账号实例指定的 CLI 配置目录（对应 `CODEX_HOME`）；
+/// `None` 走默认本机登录态（`$CODEX_HOME` 或 `~/.codex`）。
+pub(super) fn auth_path(home: Option<&Path>) -> PathBuf {
+    match home {
+        Some(dir) => dir.join("auth.json"),
+        None => super::config::codex_home_dir()
+            .unwrap_or_else(|| PathBuf::from(".").join(".codex"))
+            .join("auth.json"),
+    }
 }
 
-pub(super) fn load_credentials() -> ProviderResult<CodexCredentials> {
-    load_credentials_from_path(&auth_path())
+pub(super) fn load_credentials(home: Option<&Path>) -> ProviderResult<CodexCredentials> {
+    load_credentials_from_path(&auth_path(home))
 }
 
 /// 从指定路径加载 credentials（抽出以便单测注入 tempfile）。
@@ -155,7 +160,13 @@ fn token_needs_refresh(last_refresh: &Option<String>) -> bool {
     time_utils::is_older_than(ts, TOKEN_MAX_AGE_SECS)
 }
 
-pub(super) fn refresh_access_token(refresh_token: &str) -> ProviderResult<String> {
+/// 主动/被动刷新 access token 并把新 token 写回 `auth.json`。
+/// 只允许对默认登录态调用（`home=None`）；ConfigDir 账号目录只读，
+/// 目录内 token 续期由 Codex CLI 自己负责。
+pub(super) fn refresh_access_token(
+    refresh_token: &str,
+    home: Option<&Path>,
+) -> ProviderResult<String> {
     let body = format!(
         "grant_type=refresh_token&refresh_token={}&client_id={CODEX_OAUTH_CLIENT_ID}",
         refresh_token
@@ -186,7 +197,7 @@ pub(super) fn refresh_access_token(refresh_token: &str) -> ProviderResult<String
         .map(|s| s.to_string());
 
     save_refreshed_tokens(
-        &auth_path(),
+        &auth_path(home),
         &new_access,
         new_refresh.as_deref(),
         new_id_token.as_deref(),
@@ -252,11 +263,11 @@ fn save_refreshed_tokens(
 /// 刷新或 reload 任一失败都保持 `credentials` 不变：
 /// - 刷新失败：旧 token 仍可能被服务端接受；若真已失效，后续 401 会由 `fetch_usage` 重试
 /// - reload 失败：文件刚被 `save_refreshed_tokens` 写过，再次读取失败属极罕见
-pub(super) fn ensure_access_token(credentials: &mut CodexCredentials) {
+pub(super) fn ensure_access_token(credentials: &mut CodexCredentials, home: Option<&Path>) {
     if !token_needs_refresh(&credentials.last_refresh) {
         return;
     }
-    if let Err(err) = refresh_access_token(&credentials.refresh_token) {
+    if let Err(err) = refresh_access_token(&credentials.refresh_token, home) {
         log::warn!(
             target: "providers",
             "codex access token refresh failed: {:?}; keeping existing credentials (server may still accept them)",
@@ -264,7 +275,7 @@ pub(super) fn ensure_access_token(credentials: &mut CodexCredentials) {
         );
         return;
     }
-    if let Ok(reloaded) = load_credentials() {
+    if let Ok(reloaded) = load_credentials(home) {
         *credentials = reloaded;
     }
 }
@@ -278,6 +289,37 @@ mod tests {
     #[test]
     fn test_token_needs_refresh_without_timestamp() {
         assert!(token_needs_refresh(&None));
+    }
+
+    #[test]
+    fn test_auth_path_config_dir_overrides_default() {
+        let dir = PathBuf::from("/tmp/codex-work");
+        assert_eq!(auth_path(Some(&dir)), dir.join("auth.json"));
+        // None 走默认探测（CODEX_HOME env 或 ~/.codex），只断言结尾形状。
+        assert!(
+            auth_path(None).ends_with(Path::new(".codex").join("auth.json"))
+                || auth_path(None).ends_with("auth.json")
+        );
+    }
+
+    #[test]
+    fn test_load_credentials_from_config_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("auth.json"),
+            serde_json::json!({
+                "tokens": {
+                    "access_token": "acc",
+                    "refresh_token": "ref",
+                    "account_id": "acct-1"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let creds = load_credentials(Some(temp.path())).unwrap();
+        assert_eq!(creds.access_token, "acc");
+        assert_eq!(creds.account_id.as_deref(), Some("acct-1"));
     }
 
     #[test]

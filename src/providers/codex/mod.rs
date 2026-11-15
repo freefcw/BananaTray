@@ -67,24 +67,29 @@ impl AiProvider for CodexProvider {
         }
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        if auth_path().exists() {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        let path = auth_path(ctx.config_dir());
+        if path.exists() {
             Ok(())
         } else {
-            Err(ProviderError::config_missing("~/.codex/auth.json"))
+            Err(ProviderError::config_missing(&path.display().to_string()))
         }
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let mut credentials = load_credentials()?;
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        let home = ctx.config_dir();
+        let mut credentials = load_credentials(home)?;
         // Proactive refresh：成功会原地 reload credentials，使后续 resolve_account
         // 与被动 refresh 路径都拿到新 id_token / refresh_token。
-        ensure_access_token(&mut credentials);
+        // ConfigDir 账号目录只读：token 续期交给目录内的 Codex CLI 负责。
+        if home.is_none() {
+            ensure_access_token(&mut credentials, None);
+        }
 
-        // 读一次 ~/.codex/config.toml（默认 chatgpt.com/backend-api，支持自托管网关）。
+        // 读一次 config.toml（默认 chatgpt.com/backend-api，支持自托管网关）。
         // 同一次 refresh 内不重复读取：fallback 重试复用同一 URL。
-        let usage_url = config::resolve_usage_url();
-        let parsed = obtain_parsed_usage(&mut credentials, &usage_url)?;
+        let usage_url = config::resolve_usage_url(home);
+        let parsed = obtain_parsed_usage(&mut credentials, &usage_url, home)?;
 
         // account 必须在最后一次 credentials 更新之后计算，
         // 这样多账号场景下 email / plan / account_id 跟请求使用的是同一份身份。
@@ -107,19 +112,20 @@ impl AiProvider for CodexProvider {
 fn obtain_parsed_usage(
     credentials: &mut CodexCredentials,
     usage_url: &str,
+    home: Option<&std::path::Path>,
 ) -> ProviderResult<ParsedUsage> {
-    match fetch_usage(credentials, usage_url) {
+    match fetch_usage(credentials, usage_url, home) {
         Ok(raw) => {
             let mut parsed = parse_usage_response(&raw)?;
             enrich_reset_details(&mut parsed, credentials, usage_url);
             Ok(parsed)
         }
-        Err(oauth_err) if should_fallback_to_cli(&oauth_err) => {
+        Err(oauth_err) if should_fallback_to_cli(&oauth_err, home.is_some()) => {
             log::info!(
                 target: "providers",
                 "Codex OAuth path failed ({oauth_err}); falling back to `codex app-server` RPC"
             );
-            match fetch_via_cli_fallbacks() {
+            match fetch_via_cli_fallbacks(home) {
                 Ok(parsed) => Ok(parsed),
                 Err(cli_err) => {
                     log::warn!(
@@ -134,15 +140,15 @@ fn obtain_parsed_usage(
     }
 }
 
-fn fetch_via_cli_fallbacks() -> ProviderResult<ParsedUsage> {
-    match rpc_probe::fetch_via_rpc() {
+fn fetch_via_cli_fallbacks(home: Option<&std::path::Path>) -> ProviderResult<ParsedUsage> {
+    match rpc_probe::fetch_via_rpc(home) {
         Ok(parsed) => Ok(parsed),
         Err(rpc_err) => {
             log::warn!(
                 target: "providers",
                 "Codex app-server RPC fallback failed: {rpc_err}; trying PTY `/status`"
             );
-            status_probe::fetch_via_cli().map_err(|pty_err| {
+            status_probe::fetch_via_cli(home).map_err(|pty_err| {
                 log::warn!(
                     target: "providers",
                     "Codex PTY `/status` fallback failed after RPC error ({rpc_err}): {pty_err}"
@@ -158,16 +164,23 @@ fn fetch_via_cli_fallbacks() -> ProviderResult<ParsedUsage> {
 /// 重试前 reload 是关键：若 OAuth 服务端轮转了 refresh_token，
 /// 而我们仍用内存里的旧值重试，可恢复的状态会被误报成 SessionExpired。
 /// 同时 reload 也让 `ChatGPT-Account-Id` 与新 id_token 中的 `chatgpt_account_id` 同步。
-fn fetch_usage(credentials: &mut CodexCredentials, url: &str) -> Result<String> {
+///
+/// `home` 为 ConfigDir 账号目录时禁止写回：认证错误直接外抛，
+/// 由 CLI 兜底（CLI 在自己目录里续期 auth.json）。
+fn fetch_usage(
+    credentials: &mut CodexCredentials,
+    url: &str,
+    home: Option<&std::path::Path>,
+) -> Result<String> {
     match attempt_usage(credentials, url) {
         Ok(raw) => Ok(raw),
-        Err(e) if is_auth_api_error(&e) => {
-            if let Err(refresh_err) = refresh_access_token(&credentials.refresh_token) {
+        Err(e) if is_auth_api_error(&e) && home.is_none() => {
+            if let Err(refresh_err) = refresh_access_token(&credentials.refresh_token, None) {
                 return Err(auth_refresh_failed_error(&e, &refresh_err).into());
             }
             // save_refreshed_tokens 已将最新 token 写盘；reload 拿到 up-to-date 值。
             // reload 失败则维持旧值强行重试——总比抛给上层好。
-            if let Ok(reloaded) = load_credentials() {
+            if let Ok(reloaded) = load_credentials(None) {
                 *credentials = reloaded;
             }
             attempt_usage(credentials, url)
@@ -247,13 +260,17 @@ fn attempt_usage(credentials: &CodexCredentials, url: &str) -> Result<String> {
 /// - **HTTP 5xx** → ✅ 服务端临时故障，CLI 重试可能接到其他实例
 /// - **HTTP 429** → ❌ 限流与调用者绑定，CLI 同 token 同域名照样限流
 /// - **HTTP 401 / 403** → ❌ 认证问题，CLI 共用 auth.json 同样失败
+///   （`cli_owns_auth` = ConfigDir 账号时反转为 ✅：CLI 在自己目录里可以续期）
 /// - **HTTP 4xx 其它 (400/404 等)** → ❌ 请求本身问题，不会被 CLI 修正
 /// - **其它 ProviderError (NoData / ParseFailed / ConfigMissing / SessionExpired)** → ❌
-fn should_fallback_to_cli(err: &anyhow::Error) -> bool {
+fn should_fallback_to_cli(err: &anyhow::Error, cli_owns_auth: bool) -> bool {
     if let Some(http) = err.downcast_ref::<HttpError>() {
         return match http {
             HttpError::Timeout => true,
             HttpError::Transport(_) => true,
+            HttpError::HttpStatus { code } if cli_owns_auth => {
+                (500..=599).contains(code) || matches!(code, 401 | 403)
+            }
             HttpError::HttpStatus { code } => (500..=599).contains(code),
             // 安全策略拒绝（非 https / 跨主机重定向 / 正文超限）不是网络抖动，
             // 换 CLI 走同一后端也一样，不重试。
@@ -268,7 +285,11 @@ fn should_fallback_to_cli(err: &anyhow::Error) -> bool {
     )
 }
 
-impl ProviderCapabilities for CodexProvider {}
+impl ProviderCapabilities for CodexProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::ConfigDir]
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -325,7 +346,7 @@ mod tests {
             last_refresh: None,
         };
         let started = Instant::now();
-        let result = obtain_parsed_usage(&mut credentials, &usage_url);
+        let result = obtain_parsed_usage(&mut credentials, &usage_url, None);
         let elapsed = started.elapsed();
         let _ = release_tx.send(());
         server.join().unwrap();
@@ -371,26 +392,26 @@ mod tests {
     #[test]
     fn fallback_eligible_for_timeout() {
         let err: anyhow::Error = HttpError::Timeout.into();
-        assert!(should_fallback_to_cli(&err));
+        assert!(should_fallback_to_cli(&err, false));
     }
 
     #[test]
     fn fallback_eligible_for_network_failure() {
         let err: anyhow::Error = HttpError::Transport("dns lookup failed".into()).into();
-        assert!(should_fallback_to_cli(&err));
+        assert!(should_fallback_to_cli(&err, false));
     }
 
     #[test]
     fn fallback_eligible_for_5xx() {
         let err: anyhow::Error = HttpError::HttpStatus { code: 503 }.into();
-        assert!(should_fallback_to_cli(&err));
+        assert!(should_fallback_to_cli(&err, false));
     }
 
     #[test]
     fn fallback_not_eligible_for_429_rate_limited() {
         // 429 不兑底：CLI 同 token 同域名，服务端还会返回 429，白费一次 PTY spawn。
         let err: anyhow::Error = HttpError::HttpStatus { code: 429 }.into();
-        assert!(!should_fallback_to_cli(&err));
+        assert!(!should_fallback_to_cli(&err, false));
     }
 
     #[test]
@@ -398,8 +419,8 @@ mod tests {
         // 400 / 404 等请求问题不会被 CLI 修正。
         let err_400: anyhow::Error = HttpError::HttpStatus { code: 400 }.into();
         let err_404: anyhow::Error = HttpError::HttpStatus { code: 404 }.into();
-        assert!(!should_fallback_to_cli(&err_400));
-        assert!(!should_fallback_to_cli(&err_404));
+        assert!(!should_fallback_to_cli(&err_400, false));
+        assert!(!should_fallback_to_cli(&err_404, false));
     }
 
     #[test]
@@ -408,7 +429,7 @@ mod tests {
         for code in [500, 502, 503, 504, 599] {
             let err: anyhow::Error = HttpError::HttpStatus { code }.into();
             assert!(
-                should_fallback_to_cli(&err),
+                should_fallback_to_cli(&err, false),
                 "expected fallback for HTTP {code}"
             );
         }
@@ -418,8 +439,8 @@ mod tests {
     fn fallback_not_eligible_for_auth_errors() {
         let err_401: anyhow::Error = HttpError::HttpStatus { code: 401 }.into();
         let err_403: anyhow::Error = HttpError::HttpStatus { code: 403 }.into();
-        assert!(!should_fallback_to_cli(&err_401));
-        assert!(!should_fallback_to_cli(&err_403));
+        assert!(!should_fallback_to_cli(&err_401, false));
+        assert!(!should_fallback_to_cli(&err_403, false));
     }
 
     #[test]
@@ -431,7 +452,7 @@ mod tests {
             }),
         }
         .into();
-        assert!(!should_fallback_to_cli(&err));
+        assert!(!should_fallback_to_cli(&err, false));
     }
 
     #[test]
@@ -439,8 +460,8 @@ mod tests {
         let no_data: anyhow::Error = ProviderError::NoData.into();
         let parse_failed: anyhow::Error = ProviderError::parse_failed("usage").into();
         let config_missing: anyhow::Error = ProviderError::config_missing("auth.json").into();
-        assert!(!should_fallback_to_cli(&no_data));
-        assert!(!should_fallback_to_cli(&parse_failed));
-        assert!(!should_fallback_to_cli(&config_missing));
+        assert!(!should_fallback_to_cli(&no_data, false));
+        assert!(!should_fallback_to_cli(&parse_failed, false));
+        assert!(!should_fallback_to_cli(&config_missing, false));
     }
 }
