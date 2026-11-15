@@ -263,6 +263,7 @@ mod tests {
         credentials.set_credential("github_token", "ghp_runtime_123456".to_string());
         let ctx = ProviderExecutionContext {
             provider_credentials: &credentials,
+            auth: crate::models::ResolvedAuth::LocalDefault,
         };
         assert!(smol::block_on(provider.check_availability(&ctx)).is_ok());
     }
@@ -277,6 +278,7 @@ mod tests {
         let credentials = crate::models::ProviderSettings::default();
         let ctx = ProviderExecutionContext {
             provider_credentials: &credentials,
+            auth: crate::models::ResolvedAuth::LocalDefault,
         };
         let err = smol::block_on(provider.refresh(&ctx)).unwrap_err();
         // 缺 token 必须走到“配置缺失”，而不是降级成 FetchFailed / 其他未知错误。

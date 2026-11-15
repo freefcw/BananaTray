@@ -31,7 +31,7 @@ pub fn settings_providers_tab_view_state(session: &AppSession) -> SettingsProvid
                     .map(|provider| provider.icon_asset().to_string())
                     .unwrap_or_else(|| "src/icons/provider-unknown.svg".to_string()),
                 display_name: provider
-                    .map(|provider| provider.display_name().to_string())
+                    .map(|provider| provider.display_label().to_string())
                     .unwrap_or_else(|| format!("{}", id)),
                 is_selected: id == selected,
                 is_enabled: session.settings.provider.is_enabled(id),
@@ -46,7 +46,7 @@ pub fn settings_providers_tab_view_state(session: &AppSession) -> SettingsProvid
             .providers
             .iter()
             .find(|p| p.provider_id == ProviderId::BuiltIn(kind))
-            .map(|p| (p.icon_asset().to_string(), p.display_name().to_string()))
+            .map(|p| (p.icon_asset().to_string(), p.display_label().to_string()))
             .unwrap_or_else(|| {
                 (
                     "src/icons/provider-unknown.svg".to_string(),
@@ -139,7 +139,7 @@ fn settings_provider_detail_view_state(
     let (icon, display_name, subtitle) = if let Some(provider) = provider {
         (
             provider.icon_asset().to_string(),
-            provider.display_name().to_string(),
+            provider.display_label().to_string(),
             settings_provider_subtitle(provider),
         )
     } else {
@@ -471,7 +471,11 @@ fn settings_provider_usage_view_state(
 
     if provider.connection == ConnectionStatus::Error {
         return SettingsProviderUsageViewState::Error {
-            title: t!("provider.last_fetch_failed", name = provider.display_name()).to_string(),
+            title: t!(
+                "provider.last_fetch_failed",
+                name = provider.display_label()
+            )
+            .to_string(),
             message: provider
                 .last_failure
                 .as_ref()

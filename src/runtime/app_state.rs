@@ -58,8 +58,12 @@ impl AppState {
         log_path: Option<PathBuf>,
     ) -> Self {
         debug!(target: "app", "initializing AppState");
-        let providers = manager.snapshot().initial_statuses();
-        let session = AppSession::new(settings, providers);
+        let providers = manager
+            .snapshot()
+            .initial_statuses(&settings.provider.accounts);
+        let mut session = AppSession::new(settings, providers);
+        session.account_credentials =
+            crate::credentials_store::load(&crate::credentials_store::credentials_path());
         let (history_tx, history_rx) = PersistentJobSender::unbounded();
         let (token_input_wake_tx, token_input_wake_rx) = smol::channel::unbounded();
         debug!(

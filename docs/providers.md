@@ -81,6 +81,16 @@
 - `AiProvider` 只承载 descriptor、availability 和 refresh 核心契约；settings/token UI 能力属于 `ProviderCapabilities`。`AiProvider` 与 `ProviderManager::refresh_by_id` 对 refresh/runtime 层返回 `ProviderResult<T>`；Kimi、MiniMax、Copilot 的领域 parser 也已采用该边界，格式错误的 payload 映射为 `ParseFailed`，缺少可展示配额映射为 `NoData`。其他底层或遗留 helper 仍可用 `anyhow` 保存技术上下文，但不能穿过 provider 边界。
 - selector / UI 才负责把稳定语义格式化成当前语言。
 
+## 账号实例与授权来源
+
+模型：`Provider（怎么拉数据） × Token 来源（怎么拿 token）`。一个内置 Provider 的默认条目是隐式本机登录态；`settings.provider.accounts[]` 里登记的每条 `ProviderAccount` 是独立的监控条目（卡片 / 历史 / 告警 / 通知都按实例走）。
+
+- `ProviderId::Account(ProviderKind, slug)`：实例 id_key 为 `{kind}@{slug}`（如 `codex@work`）；slug 只允许 `[A-Za-z0-9._-]`，校验失败的条目在 `normalize_accounts` 加载时被丢弃。
+- `AuthSource`（持久化，在账号记录上）：`ConfigDir { path }` = 指定的 CLI 配置目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` / `GROK_HOME` 指向的目录），**BananaTray 只读，token 续期与写回归目录内 CLI 负责**；`Key` = BananaTray 托管密钥，值存 `credentials.json` 对应实例条目（`{id_key}#token`），不落 `settings.json`。
+- `ResolvedAuth`（运行时，挂在 `ProviderExecutionContext.auth`）：`LocalDefault`（默认探测链，行为与历史实现等价）/ `ConfigDir(path)` / `Token(value)` / `MissingToken`（声明了 Key 但存储缺失——**命名账号禁止回落本机探测链**，否则默认账号数据会混进别的账号）。provider 侧统一入口：`ctx.config_dir()` / `ctx.managed_token()` / `ctx.managed_token_or(local)` / `ctx.require_token(what)` / `ctx.is_missing_token()` / `ctx.is_local_default()`。
+- 每个 provider 用 `ProviderCapabilities::extra_auth_methods()` 声明它接受哪些非默认来源，未声明的配置在 `refresh_by_id` 被拒绝。
+- 已接线：`codex` / `claude` / `grok` 支持 `ConfigDir`（含 CLI 子进程环境注入）；`copilot` / `kimi` / `minimax` / `zcode` / `windsurf` 支持 `Key`（Devin Key 账号只走 seat API，本机 live/cache 属于当前桌面登录，不外借）。
+- 账号实例不带默认账号的 `settings_capability`（token 面板读写的是默认账号的 credential key），用户可见名是 `display_label()`：`{display_name} · {label|slug}`。
 ## Provider Capability
 
 `ProviderCapabilities::provider_capability()` 用来声明 provider 的产品语义层级，而不只是“能不能调用 `refresh(ctx)`”。

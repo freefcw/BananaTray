@@ -317,7 +317,7 @@ mod tests {
             None,
             &started_tx,
         )]));
-        let statuses = manager.initial_statuses();
+        let statuses = manager.initial_statuses(&[]);
         state.borrow().manager.replace(manager);
         dispatch(
             &state,

@@ -290,7 +290,7 @@ fn build_provider_diagnostics(session: &AppSession) -> Vec<ProviderDiagnosticIte
 
             ProviderDiagnosticItem {
                 id: provider.provider_id.clone(),
-                display_name: provider.display_name().to_string(),
+                display_name: provider.display_label().to_string(),
                 icon: provider.icon_asset().to_string(),
                 source: provider.source_label().to_string(),
                 status_text,
@@ -407,7 +407,7 @@ fn build_console_view_state(session: &AppSession, ctx: &DebugContext) -> DebugCo
         .providers
         .iter()
         .filter(|p| session.settings.provider.is_enabled(&p.provider_id) && p.supports_refresh())
-        .map(|p| (p.provider_id.clone(), p.display_name().to_string()))
+        .map(|p| (p.provider_id.clone(), p.display_label().to_string()))
         .collect();
     let selected_provider = session.debug_ui.selected_provider.clone().filter(|id| {
         available_providers

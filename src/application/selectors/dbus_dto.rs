@@ -162,7 +162,7 @@ impl DBusProviderEntry {
 
         DBusProviderEntry {
             id: format_provider_id(&provider.provider_id),
-            display_name: provider.display_name().to_string(),
+            display_name: provider.display_label().to_string(),
             icon_asset: provider.icon_asset().to_string(),
             connection: format_connection_status(provider.connection),
             account_email: provider.account_email.clone(),

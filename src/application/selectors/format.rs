@@ -182,10 +182,10 @@ pub fn format_non_monitoring_message(provider: &ProviderStatus) -> String {
             t!("hint.vertex_shared_quota").to_string()
         }
         (ProviderCapability::Placeholder, ProviderKind::Kilo) => {
-            t!("hint.kilo_no_api", name = provider.display_name()).to_string()
+            t!("hint.kilo_no_api", name = provider.display_label()).to_string()
         }
         (ProviderCapability::Informational | ProviderCapability::Placeholder, _) => {
-            t!("hint.no_monitoring", name = provider.display_name()).to_string()
+            t!("hint.no_monitoring", name = provider.display_label()).to_string()
         }
         (ProviderCapability::Monitorable, _) => t!("provider.unknown_error").to_string(),
     }

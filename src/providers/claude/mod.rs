@@ -156,6 +156,7 @@ mod tests {
     ) -> ProviderExecutionContext<'a> {
         ProviderExecutionContext {
             provider_credentials: credentials,
+            auth: crate::models::ResolvedAuth::LocalDefault,
         }
     }
 

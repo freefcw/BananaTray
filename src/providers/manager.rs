@@ -1,7 +1,7 @@
 use super::{ProviderEntry, ProviderError, ProviderExecutionContext, ProviderResult};
 use crate::models::{
-    AppSettings, ProviderId, ProviderKind, ProviderMetadata, ProviderSettings, ProviderStatus,
-    TokenInputCapability, TokenInputState,
+    AppSettings, AuthSource, ProviderAccount, ProviderId, ProviderKind, ProviderMetadata,
+    ProviderSettings, ProviderStatus, ResolvedAuth, TokenInputCapability, TokenInputState,
 };
 use log::{debug, info, warn};
 use std::collections::HashMap;
@@ -206,8 +206,8 @@ impl ProviderManager {
             .unwrap_or_else(|| ProviderMetadata::fallback(kind))
     }
 
-    /// 为 App 提供所有的预设状态（内置 + 自定义），默认为 Disconnected
-    pub fn initial_statuses(&self) -> Vec<ProviderStatus> {
+    /// 为 App 提供所有的预设状态（内置 + 账号实例 + 自定义），默认为 Disconnected
+    pub fn initial_statuses(&self, accounts: &[ProviderAccount]) -> Vec<ProviderStatus> {
         let mut statuses: Vec<ProviderStatus> = ProviderKind::all()
             .iter()
             .map(|kind| {
@@ -220,6 +220,23 @@ impl ProviderManager {
                 status
             })
             .collect();
+
+        // 账号实例状态：metadata 取驱动类型，account_label 区分展示。
+        for account in accounts {
+            let Some(id) = account.provider_id() else {
+                continue;
+            };
+            let kind = id.kind();
+            let mut status = ProviderStatus::new(id, self.metadata_for(kind));
+            status.account_label = Some(account.display_label());
+            if let Some(provider) = self.provider_for_kind(kind) {
+                // 不给账号实例挂默认账号的 settings capability：
+                // token 输入面板读写的是默认账号的 credential key，
+                // 挂过来会让用户在账号页误改默认账号的密钥。
+                status.provider_capability = provider.provider_capability();
+            }
+            statuses.push(status);
+        }
 
         // 追加自定义 Provider 状态；输出前按 ID 排序，避免 HashMap 迭代顺序泄漏到首次 sidebar/order。
         let mut custom_entries: Vec<_> = self.custom_providers_by_id.iter().collect();
@@ -236,7 +253,7 @@ impl ProviderManager {
         statuses
     }
 
-    /// 按 ProviderId 统一查找 Provider
+    /// 按 ProviderId 统一查找 Provider；账号实例回落到其驱动类型的实现。
     fn provider_for_id(&self, id: &ProviderId) -> Option<&(dyn ProviderEntry + '_)> {
         match id {
             ProviderId::BuiltIn(kind) | ProviderId::Account(kind, _) => {
@@ -266,16 +283,27 @@ impl ProviderManager {
         &self,
         id: &ProviderId,
         provider_credentials: &ProviderSettings,
+        source: Option<&AuthSource>,
     ) -> ProviderResult<crate::models::RefreshData> {
         debug!(target: "providers", "manager: refreshing provider {}", id);
-        let ctx = ProviderExecutionContext {
-            provider_credentials,
-        };
         match self.provider_for_id(id) {
             Some(p) => {
                 if !p.provider_capability().supports_refresh() {
                     return Err(ProviderError::NoData);
                 }
+                let auth = Self::resolve_auth(id, source, provider_credentials)?;
+                if let Some(method) = auth.method() {
+                    if !p.extra_auth_methods().contains(&method) {
+                        return Err(ProviderError::unavailable(&format!(
+                            "auth method {:?} not supported by {}",
+                            method, id
+                        )));
+                    }
+                }
+                let ctx = ProviderExecutionContext {
+                    provider_credentials,
+                    auth,
+                };
                 let display_label = Self::display_label_for(id, p);
                 Self::execute_refresh(p, &display_label, &ctx).await
             }
@@ -283,6 +311,29 @@ impl ProviderManager {
                 "No provider registered for {}",
                 id
             ))),
+        }
+    }
+
+    /// 把持久化的授权来源解析为运行时 `ResolvedAuth`。
+    /// `Key` 来源的密钥值由调用方预先注入 `provider_credentials`
+    /// （key 为 `{id_key}#token`，来自 credentials.json，不落 settings.json）。
+    fn resolve_auth(
+        id: &ProviderId,
+        source: Option<&AuthSource>,
+        provider_credentials: &ProviderSettings,
+    ) -> ProviderResult<ResolvedAuth> {
+        match source {
+            // 命名账号没找到来源配置时禁止回落本机探测链——
+            // 那会把默认账号的数据记到这个账号名下。
+            None if id.is_account() => Err(ProviderError::config_missing(
+                "account auth source configuration",
+            )),
+            None => Ok(ResolvedAuth::LocalDefault),
+            Some(AuthSource::ConfigDir { path }) => Ok(ResolvedAuth::ConfigDir(path.clone())),
+            Some(AuthSource::Key) => Ok(provider_credentials
+                .get_credential(&id.credential_key())
+                .map(|token| ResolvedAuth::Token(token.to_string()))
+                .unwrap_or(ResolvedAuth::MissingToken)),
         }
     }
 
@@ -524,7 +575,7 @@ mod tests {
         ]);
 
         let custom_ids: Vec<_> = manager
-            .initial_statuses()
+            .initial_statuses(&[])
             .into_iter()
             .filter_map(|status| match status.provider_id {
                 ProviderId::Custom(id) => Some(id),
@@ -703,11 +754,93 @@ mod tests {
         let mut credentials = ProviderSettings::default();
         credentials.set_credential("test_token", "configured-token".to_string());
 
-        let result = smol::block_on(
-            manager.refresh_by_id(&ProviderId::BuiltIn(ProviderKind::Amp), &credentials),
-        );
+        let result = smol::block_on(manager.refresh_by_id(
+            &ProviderId::BuiltIn(ProviderKind::Amp),
+            &credentials,
+            None,
+        ));
 
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_resolve_auth_key_reads_injected_snapshot_token() {
+        let id = ProviderId::Account(ProviderKind::Codex, "work".to_string());
+        let mut credentials = ProviderSettings::default();
+        credentials.set_credential("codex@work#token", "secret-token".to_string());
+
+        let resolved =
+            ProviderManager::resolve_auth(&id, Some(&AuthSource::Key), &credentials).unwrap();
+        assert_eq!(resolved, ResolvedAuth::Token("secret-token".to_string()));
+    }
+
+    #[test]
+    fn test_resolve_auth_key_without_token_is_missing_not_fallback() {
+        // 命名 Key 账号的 token 缺失时必须得到 MissingToken，
+        // 绝不能回落到 LocalDefault 让默认账号的数据混进来。
+        let id = ProviderId::Account(ProviderKind::Codex, "work".to_string());
+        let credentials = ProviderSettings::default();
+
+        let resolved =
+            ProviderManager::resolve_auth(&id, Some(&AuthSource::Key), &credentials).unwrap();
+        assert_eq!(resolved, ResolvedAuth::MissingToken);
+    }
+
+    #[test]
+    fn test_resolve_auth_config_dir_and_default() {
+        let id = ProviderId::Account(ProviderKind::Codex, "work".to_string());
+        let credentials = ProviderSettings::default();
+        let dir = std::path::PathBuf::from("/tmp/codex-work");
+
+        let resolved = ProviderManager::resolve_auth(
+            &id,
+            Some(&AuthSource::ConfigDir { path: dir.clone() }),
+            &credentials,
+        )
+        .unwrap();
+        assert_eq!(resolved, ResolvedAuth::ConfigDir(dir));
+
+        // 命名账号缺来源配置 → 拒绝；默认条目无来源 → 本机默认探测。
+        assert!(ProviderManager::resolve_auth(&id, None, &credentials).is_err());
+        let resolved = ProviderManager::resolve_auth(
+            &ProviderId::BuiltIn(ProviderKind::Codex),
+            None,
+            &credentials,
+        )
+        .unwrap();
+        assert_eq!(resolved, ResolvedAuth::LocalDefault);
+    }
+
+    #[test]
+    fn test_refresh_by_id_rejects_unsupported_auth_method() {
+        // amp 未声明 extra_auth_methods，配 ConfigDir 来源必须被拒绝。
+        let manager = ProviderManager::with_custom_providers([Arc::new(TestProvider {
+            descriptor: crate::models::ProviderDescriptor {
+                id: Cow::Borrowed("amp"),
+                metadata: ProviderMetadata {
+                    kind: ProviderKind::Amp,
+                    display_name: "Amp".to_string(),
+                    brand_name: "Amp".to_string(),
+                    icon_asset: String::new(),
+                    dashboard_url: String::new(),
+                    account_hint: String::new(),
+                    source_label: String::new(),
+                },
+            },
+        })
+            as Arc<dyn ProviderEntry>]);
+
+        let id = ProviderId::Account(ProviderKind::Amp, "work".to_string());
+        let credentials = ProviderSettings::default();
+        let err = smol::block_on(manager.refresh_by_id(
+            &id,
+            &credentials,
+            Some(&AuthSource::ConfigDir {
+                path: std::path::PathBuf::from("/tmp/x"),
+            }),
+        ))
+        .unwrap_err();
+        assert!(matches!(err, ProviderError::Unavailable { .. }));
     }
 
     #[test]

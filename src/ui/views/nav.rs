@@ -205,7 +205,7 @@ impl AppView {
             .enabled_providers(&session.settings)
             .map(|provider| TopNavItem {
                 icon_path: provider.icon_asset().to_string(),
-                label: provider.display_name().to_string(),
+                label: provider.display_label().to_string(),
                 tab: NavTab::Provider(provider.provider_id.clone()),
                 alert_level: if show_status_dots {
                     provider_nav_alert_level(&session.settings, provider)

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use smol::channel::{Receiver, Sender};
 
-use crate::models::{ProviderId, ProviderSettings};
+use crate::models::{AuthSource, ProviderAccount, ProviderId, ProviderSettings};
 use crate::providers::{ProviderError, ProviderManager, ProviderManagerHandle, ProviderResult};
 
 use super::scheduler::RefreshScheduler;
@@ -72,6 +72,8 @@ pub struct RefreshCoordinator {
     task_rx: Receiver<TaskMessage>,
     scheduler: RefreshScheduler,
     provider_credentials: ProviderSettings,
+    /// UpdateConfig 最近一次同步的账号实例；`None` 表示尚未收到过配置。
+    accounts: Option<Vec<ProviderAccount>>,
     active_refreshes: HashMap<ProviderId, ActiveRefresh>,
     next_task_id: u64,
     config_generation: u64,
@@ -110,6 +112,7 @@ impl RefreshCoordinator {
             task_rx,
             scheduler: RefreshScheduler::new(),
             provider_credentials: ProviderSettings::default(),
+            accounts: None,
             active_refreshes: HashMap::new(),
             next_task_id: 0,
             config_generation: 0,
@@ -239,10 +242,11 @@ impl RefreshCoordinator {
         mgr: Arc<ProviderManager>,
         id: ProviderId,
         provider_credentials: ProviderSettings,
+        source: Option<AuthSource>,
     ) -> RefreshOutcome {
         smol::unblock(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                smol::block_on(mgr.refresh_by_id(&id, &provider_credentials))
+                smol::block_on(mgr.refresh_by_id(&id, &provider_credentials, source.as_ref()))
             }))
             .unwrap_or_else(|payload| {
                 let message = if let Some(s) = payload.downcast_ref::<&str>() {
@@ -299,9 +303,11 @@ impl RefreshCoordinator {
         let completion_id = id.clone();
         let manager = self.manager.snapshot();
         let provider_credentials = self.provider_credentials.clone();
+        let source = self.source_for(&id);
         smol::spawn(async move {
             let outcome =
-                Self::run_refresh(manager, completion_id.clone(), provider_credentials).await;
+                Self::run_refresh(manager, completion_id.clone(), provider_credentials, source)
+                    .await;
             let _ = completion_tx
                 .send(TaskMessage::Completed {
                     id: completion_id,
@@ -331,6 +337,13 @@ impl RefreshCoordinator {
         for id in ids {
             self.start_refresh(id, reason).await;
         }
+    }
+
+    /// 按 ProviderId 查找该实例配置的授权来源；默认账号或未登记的 id 返回 None。
+    fn source_for(&self, id: &ProviderId) -> Option<AuthSource> {
+        self.accounts.as_ref()?.iter().find_map(|account| {
+            (account.provider_id().as_ref() == Some(id)).then(|| account.source.clone())
+        })
     }
 
     fn launch_reload(&mut self) {
@@ -395,7 +408,8 @@ impl RefreshCoordinator {
                 }
                 self.config_generation = self.config_generation.wrapping_add(1);
                 self.invalidate_active_refreshes(None).await;
-                let statuses = manager.initial_statuses();
+                let statuses =
+                    manager.initial_statuses(self.accounts.as_deref().unwrap_or_default());
                 let new_ids: std::collections::HashSet<_> =
                     statuses.iter().map(|status| &status.provider_id).collect();
                 self.scheduler.cleanup_stale(&new_ids);
@@ -547,10 +561,13 @@ impl RefreshCoordinator {
                 interval_mins,
                 enabled,
                 provider_credentials,
+                accounts,
             } => {
                 let refresh_inputs_changed = self.provider_credentials != provider_credentials
-                    || self.scheduler.enabled_providers() != enabled.as_slice();
+                    || self.scheduler.enabled_providers() != enabled.as_slice()
+                    || self.accounts.as_deref() != Some(accounts.as_slice());
                 self.provider_credentials = provider_credentials;
+                self.accounts = Some(accounts);
                 self.scheduler.update_config(interval_mins, enabled.clone());
                 if refresh_inputs_changed {
                     self.config_generation = self.config_generation.wrapping_add(1);

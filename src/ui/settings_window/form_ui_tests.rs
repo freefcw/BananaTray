@@ -410,7 +410,7 @@ fn token_panel_render_reads_snapshot_and_never_probes_provider(cx: &mut TestAppC
     {
         let mut state = state.borrow_mut();
         state.manager = crate::providers::ProviderManagerHandle::new(manager);
-        state.session.provider_store.providers = state.manager.snapshot().initial_statuses();
+        state.session.provider_store.providers = state.manager.snapshot().initial_statuses(&[]);
         state.session.settings_ui.selected_provider = id.clone();
     }
     {

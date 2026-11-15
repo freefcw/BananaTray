@@ -11,10 +11,20 @@ pub fn build_config_sync_request(session: &AppSession) -> RefreshRequest {
         .provider_store
         .refreshable_provider_ids(&session.settings);
 
+    // 账号密钥只活在这条快照里：从 credentials.json 内存镜像注入，
+    // 不写回 settings.provider.credentials（否则会随 PersistSettings 落进 settings.json）。
+    let mut credentials = session.settings.provider.credentials.clone();
+    for account in &session.settings.provider.accounts {
+        if let Some(secret) = session.account_credentials.token_for(&account.id_key()) {
+            credentials.set_credential(&account.credential_key(), secret.to_string());
+        }
+    }
+
     RefreshRequest::UpdateConfig {
         interval_mins: session.settings.system.refresh_interval_mins,
         enabled,
-        provider_credentials: session.settings.provider.credentials.clone(),
+        provider_credentials: credentials,
+        accounts: session.settings.provider.accounts.clone(),
     }
 }
 

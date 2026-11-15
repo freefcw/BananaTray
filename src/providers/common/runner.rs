@@ -57,6 +57,8 @@ pub struct InteractiveOptions {
     pub auto_responses: HashMap<String, String>,
     /// Environment variable keys to exclude from the subprocess environment
     pub environment_exclusions: Vec<String>,
+    /// Environment variable overrides applied after exclusions (e.g. CODEX_HOME)
+    pub environment_overrides: Vec<(String, String)>,
     /// Send periodic Enter key to keep output flowing (useful for some CLIs)
     pub send_enter_every: Option<Duration>,
     /// Time to wait after spawning before sending input (process init delay)
@@ -72,6 +74,7 @@ impl Default for InteractiveOptions {
             arguments: Vec::new(),
             auto_responses: HashMap::new(),
             environment_exclusions: Vec::new(),
+            environment_overrides: Vec::new(),
             send_enter_every: None,
             init_delay: Duration::from_millis(400),
         }
@@ -250,6 +253,11 @@ impl InteractiveRunner {
         // Remove excluded keys
         for key in &options.environment_exclusions {
             env.remove(key);
+        }
+
+        // Apply caller-provided overrides (after exclusions so they always win)
+        for (key, value) in &options.environment_overrides {
+            env.insert(key.clone(), value.clone());
         }
 
         // Ensure common paths are included in PATH.

@@ -235,7 +235,7 @@ pub(super) fn apply_refresh_event(
                 .iter()
                 .map(|p| p.provider_id.clone())
                 .collect();
-            let mut affected = session.provider_store.sync_custom_providers(&statuses);
+            let mut affected = session.provider_store.sync_dynamic_providers(&statuses);
             for id in std::mem::take(&mut session.refresh_after_reload) {
                 if session.provider_store.find_by_id(&id).is_none() {
                     continue;

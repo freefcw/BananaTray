@@ -48,12 +48,12 @@ pub fn build_issue_report(session: &AppSession, ctx: &IssueReportContext) -> Iss
     let title = format!("[Bug Report] BananaTray v{}", ctx.app_version);
 
     // ── 已启用的 Provider 列表 ──
-    let enabled_names: Vec<&str> = session
+    let enabled_names: Vec<String> = session
         .provider_store
         .providers
         .iter()
         .filter(|p| session.settings.provider.is_enabled(&p.provider_id))
-        .map(|p| p.display_name())
+        .map(|p| p.display_label().into_owned())
         .collect();
 
     let mut body = String::with_capacity(2048);

@@ -1,5 +1,6 @@
 use crate::models::{
-    ErrorKind, ProviderFailure, ProviderId, ProviderSettings, ProviderStatus, RefreshData,
+    ErrorKind, ProviderAccount, ProviderFailure, ProviderId, ProviderSettings, ProviderStatus,
+    RefreshData,
 };
 
 /// 刷新触发原因
@@ -25,7 +26,10 @@ pub enum RefreshRequest {
     UpdateConfig {
         interval_mins: u64,
         enabled: Vec<ProviderId>,
+        /// BananaTray 托管凭证快照；`Key` 账号的密钥已按 `{id_key}#token` 注入。
         provider_credentials: ProviderSettings,
+        /// 已配置的账号实例；协调器按此解析每次刷新的授权来源。
+        accounts: Vec<ProviderAccount>,
     },
     /// 热重载自定义 Provider（重建 ProviderManager 快照）
     ReloadProviders,

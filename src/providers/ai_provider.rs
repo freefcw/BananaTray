@@ -2,14 +2,72 @@
 
 use super::{default_token_input_state, ProviderError, ProviderResult};
 use crate::models::{
-    AppSettings, ProviderCapability, ProviderDescriptor, ProviderSettings, RefreshData,
-    SettingsCapability, TokenInputState,
+    AppSettings, AuthMethod, ProviderCapability, ProviderDescriptor, ProviderSettings, RefreshData,
+    ResolvedAuth, SettingsCapability, TokenInputState,
 };
 use async_trait::async_trait;
+use std::path::Path;
 
 /// Provider 执行时的运行上下文。
+///
+/// `auth` 是本次刷新解析好的授权来源；`provider_credentials` 是 settings 中
+/// BananaTray 托管凭证的快照（含已注入的账号密钥条目），供既有探测链继续工作。
 pub struct ProviderExecutionContext<'a> {
     pub provider_credentials: &'a ProviderSettings,
+    /// 本次刷新的授权来源。`LocalDefault` 时 provider 走既有探测链，行为与旧版一致。
+    pub auth: ResolvedAuth,
+}
+
+impl ProviderExecutionContext<'_> {
+    /// 本次刷新指定的 CLI 配置目录（ConfigDir 来源）。
+    pub fn config_dir(&self) -> Option<&Path> {
+        match &self.auth {
+            ResolvedAuth::ConfigDir(path) => Some(path.as_path()),
+            _ => None,
+        }
+    }
+
+    /// 命名账号使用的托管密钥：Token 直接返回；其余来源返回 None。
+    /// `MissingToken` 由 provider 视为"密钥缺失"配置错误，不许回落本机探测链。
+    pub fn managed_token(&self) -> Option<&str> {
+        match &self.auth {
+            ResolvedAuth::Token(token) => Some(token.as_str()),
+            _ => None,
+        }
+    }
+
+    /// 是否为默认本机登录态（允许回落本机探测链）。
+    pub fn is_local_default(&self) -> bool {
+        matches!(self.auth, ResolvedAuth::LocalDefault)
+    }
+
+    /// `Key` 来源声明了但密钥缺失（命名账号不得回落本机探测链）。
+    pub fn is_missing_token(&self) -> bool {
+        matches!(self.auth, ResolvedAuth::MissingToken)
+    }
+
+    /// 命名账号的默认报错：`Key` 来源但密钥缺失。
+    pub fn missing_token_error(&self, what: &str) -> Option<ProviderError> {
+        matches!(self.auth, ResolvedAuth::MissingToken).then(|| ProviderError::config_missing(what))
+    }
+
+    /// `Key` 来源声明了但密钥缺失时直接报配置错误；其余来源放行。
+    pub fn require_token(&self, what: &str) -> ProviderResult<()> {
+        match self.missing_token_error(what) {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
+    /// 托管密钥优先；`MissingToken` 返回 None（不许回落本机探测链）；
+    /// `LocalDefault`/`ConfigDir` 回落 `local`。
+    pub fn managed_token_or(&self, local: impl FnOnce() -> Option<String>) -> Option<String> {
+        match &self.auth {
+            ResolvedAuth::Token(token) => Some(token.clone()),
+            ResolvedAuth::MissingToken => None,
+            _ => local(),
+        }
+    }
 }
 
 /// AI Provider 的核心刷新接口。
@@ -49,6 +107,15 @@ pub trait ProviderCapabilities: Send + Sync {
     /// `Informational` / `Placeholder` 只作为说明入口展示，不参与常规刷新。
     fn provider_capability(&self) -> ProviderCapability {
         ProviderCapability::Monitorable
+    }
+
+    /// 声明该 Provider 在默认本机登录态之外支持的授权方式。
+    ///
+    /// 默认为空：只能监控本机默认登录态（单账号）。
+    /// 声明 `AuthMethod::ConfigDir` / `AuthMethod::Key` 后，
+    /// `ProviderAccount` 才能以对应来源配置该类型的额外账号。
+    fn extra_auth_methods(&self) -> &'static [AuthMethod] {
+        &[]
     }
 
     /// 解析 TokenInput 面板的运行时展示状态。

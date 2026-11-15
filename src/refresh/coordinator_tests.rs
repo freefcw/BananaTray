@@ -326,6 +326,7 @@ fn test_config_change_after_timeout_reruns_when_old_task_finishes() {
                 interval_mins: 10,
                 enabled: vec![id.clone()],
                 provider_credentials: credentials,
+                accounts: vec![],
             })
             .await;
         assert!(coordinator.active_refreshes[&id].rerun.is_some());
@@ -475,6 +476,7 @@ fn test_config_change_discards_old_result_and_releases_ui_immediately() {
                 interval_mins: 10,
                 enabled: vec![id.clone()],
                 provider_credentials: credentials,
+                accounts: vec![],
             })
             .await;
 
@@ -541,6 +543,7 @@ fn test_request_during_invalidated_refresh_reruns_instead_of_skipping() {
                     interval_mins: 10,
                     enabled,
                     provider_credentials: crate::models::ProviderSettings::default(),
+                    accounts: vec![],
                 })
                 .await;
         }
@@ -597,6 +600,7 @@ fn test_reenabling_provider_after_invalidated_refresh_reruns_automatically() {
                     interval_mins: 10,
                     enabled,
                     provider_credentials: crate::models::ProviderSettings::default(),
+                    accounts: vec![],
                 })
                 .await;
         }
@@ -645,6 +649,7 @@ fn test_shutdown_is_processed_while_provider_is_still_running() {
                 interval_mins: 10,
                 enabled: vec![id.clone()],
                 provider_credentials: crate::models::ProviderSettings::default(),
+                accounts: vec![],
             })
             .await
             .unwrap();
@@ -741,6 +746,7 @@ fn slow_registry_reload_does_not_block_config_or_shutdown() {
                 interval_mins: 9,
                 enabled: Vec::new(),
                 provider_credentials: ProviderSettings::default(),
+                accounts: vec![],
             })
             .await
             .unwrap();
@@ -822,6 +828,7 @@ fn repeated_registry_reloads_are_serial_and_only_publish_latest() {
                 interval_mins: 11,
                 enabled: Vec::new(),
                 provider_credentials: ProviderSettings::default(),
+                accounts: vec![],
             })
             .await;
         release_tx.try_send(()).unwrap();

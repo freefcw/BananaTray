@@ -100,7 +100,7 @@ pub fn provider_detail_view_state(
         let (icon, display_name) = if let Some(provider) = provider {
             (
                 provider.icon_asset().to_string(),
-                provider.display_name().to_string(),
+                provider.display_label().to_string(),
             )
         } else {
             (
@@ -203,7 +203,7 @@ fn provider_body_view_state(
             ProviderBodyViewState::Empty(provider_empty_view_state(provider))
         }
         ConnectionStatus::Refreshing => ProviderBodyViewState::Refreshing {
-            provider_name: provider.display_name().to_string(),
+            provider_name: provider.display_label().to_string(),
         },
         _ => {
             let visible: Vec<_> = settings
@@ -300,13 +300,13 @@ fn provider_empty_message(provider: &ProviderStatus) -> String {
 
     match provider.connection {
         ConnectionStatus::Error => {
-            t!("provider.cannot_refresh", name = provider.display_name()).to_string()
+            t!("provider.cannot_refresh", name = provider.display_label()).to_string()
         }
         ConnectionStatus::Refreshing => {
-            t!("provider.fetching", name = provider.display_name()).to_string()
+            t!("provider.fetching", name = provider.display_label()).to_string()
         }
         ConnectionStatus::Disconnected => {
-            t!("provider.connect_to_track", name = provider.display_name()).to_string()
+            t!("provider.connect_to_track", name = provider.display_label()).to_string()
         }
         ConnectionStatus::Connected => t!("provider.no_usage_details").to_string(),
     }
@@ -362,7 +362,7 @@ pub fn overview_view_state(session: &AppSession) -> OverviewViewState {
         .enabled_providers(&session.settings)
         .map(|provider| {
             let icon = provider.icon_asset().to_string();
-            let display_name = provider.display_name().to_string();
+            let display_name = provider.display_label().to_string();
 
             if !provider.supports_refresh() {
                 return OverviewItemViewState {

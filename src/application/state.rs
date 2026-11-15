@@ -135,29 +135,30 @@ impl ProviderStore {
             .collect()
     }
 
-    /// 根据新的状态列表同步自定义 Provider（热重载用）
+    /// 根据新的状态列表同步动态实例（账号实例 + 自定义 Provider）（热重载 / 配置变更用）
     ///
-    /// - 保留所有内置 Provider 状态不变
-    /// - 新增的自定义 Provider 追加
-    /// - 已删除的自定义 Provider 移除
-    /// - 已存在的自定义 Provider 更新 definition（metadata + settings capability），保留运行时状态到下次刷新
+    /// - 保留所有内置默认账号状态不变
+    /// - 新增的动态实例追加
+    /// - 已删除的动态实例移除
+    /// - 已存在的动态实例更新 definition（metadata + settings capability + account_label），
+    ///   保留运行时状态到下次刷新
     ///
-    /// 返回新增或更新的自定义 Provider ID 列表（用于触发立即刷新）
-    pub fn sync_custom_providers(&mut self, new_statuses: &[ProviderStatus]) -> Vec<ProviderId> {
+    /// 返回新增或更新的动态实例 ID 列表（用于触发立即刷新）
+    pub fn sync_dynamic_providers(&mut self, new_statuses: &[ProviderStatus]) -> Vec<ProviderId> {
         use std::collections::HashSet;
 
-        let new_custom: Vec<_> = new_statuses
+        let new_dynamic: Vec<_> = new_statuses
             .iter()
-            .filter(|s| s.provider_id.is_custom())
+            .filter(|s| s.provider_id.is_dynamic())
             .collect();
-        let new_custom_ids: HashSet<_> = new_custom.iter().map(|s| &s.provider_id).collect();
+        let new_dynamic_ids: HashSet<_> = new_dynamic.iter().map(|s| &s.provider_id).collect();
 
-        // 移除已不存在的自定义 Provider
+        // 移除已不存在的动态实例
         self.providers
-            .retain(|p| !p.provider_id.is_custom() || new_custom_ids.contains(&p.provider_id));
+            .retain(|p| !p.provider_id.is_dynamic() || new_dynamic_ids.contains(&p.provider_id));
 
         let mut affected = Vec::new();
-        for new_status in &new_custom {
+        for new_status in &new_dynamic {
             if let Some(existing) = self
                 .providers
                 .iter_mut()
@@ -205,6 +206,9 @@ pub struct AppSession {
     /// 只改 cookie / user_id / 脚本内容时 metadata 不变，reload 不会把它算进 `affected`；
     /// 而新 registry 是异步加载的，保存当下直接刷新会用到旧凭证。
     pub refresh_after_reload: std::collections::HashSet<ProviderId>,
+    /// BananaTray 托管密钥存储（credentials.json 的内存镜像）。
+    /// `Key` 来源账号的 token 按实例 id_key 存取；保存时经 PersistCredentials 落盘。
+    pub account_credentials: crate::credentials_store::CredentialsStore,
 }
 
 impl AppSession {
@@ -217,6 +221,8 @@ impl AppSession {
         settings
             .provider
             .register_discovered_custom_providers(&custom_ids);
+        // 账号实例：配置存在但 layout 缺失时补登记（手改 settings.json 路径）
+        settings.provider.register_discovered_accounts();
         let nav = build_initial_navigation_state(&provider_store, &settings);
         let settings_ui = build_initial_settings_ui_state(&settings, &custom_ids);
 
@@ -233,6 +239,7 @@ impl AppSession {
             overview_expanded: Default::default(),
             expanded_history_charts: Default::default(),
             refresh_after_reload: Default::default(),
+            account_credentials: crate::credentials_store::CredentialsStore::default(),
         }
     }
 
