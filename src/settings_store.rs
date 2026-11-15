@@ -1,7 +1,7 @@
 use crate::models::{
-    AppSettings, DisplaySettings, LoggingSettings, NotificationSettings, ProviderConfig,
-    ProviderLayoutItem, ProviderSettings, QuotaRuleOverrides, QuotaRules, QuotaThresholdUnit,
-    QuotaThresholds, SystemSettings,
+    AppSettings, DisplaySettings, LoggingSettings, NotificationSettings, ProviderAccount,
+    ProviderConfig, ProviderLayoutItem, ProviderSettings, QuotaRuleOverrides, QuotaRules,
+    QuotaThresholdUnit, QuotaThresholds, SystemSettings,
 };
 use crate::platform::atomic_file::write_private_file_atomically;
 use anyhow::{Context, Result};
@@ -133,6 +133,9 @@ struct PersistedProviderConfig {
     provider_order: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sidebar_providers: Option<Vec<String>>,
+    /// 额外账号实例；密钥值不在此表，存 credentials.json。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    accounts: Vec<ProviderAccount>,
 }
 
 impl PersistedProviderConfig {
@@ -176,8 +179,10 @@ impl PersistedProviderConfig {
             quota_usage_steps,
             quota_threshold_overrides,
             history_retention_days,
+            accounts: crate::models::normalize_accounts(self.accounts),
         };
         config.normalize_layout();
+        config.register_discovered_accounts();
         config
     }
 }
@@ -294,6 +299,7 @@ impl From<&AppSettings> for PersistedAppSettingsV1 {
                     .collect(),
                 provider_layout: Some(value.provider.provider_layout.clone()),
                 history_retention_days: value.provider.history_retention_days.clone(),
+                accounts: value.provider.accounts.clone(),
                 ..Default::default()
             },
             quota: PersistedQuotaRuleGroups::from_rules(&value.quota),
@@ -471,7 +477,7 @@ const LEGACY_PROVIDER_FIELDS: [&str; 3] =
 /// 该清单必须与 [`PersistedProviderConfig`] 的序列化键保持一致——漏登记新字段时，
 /// 通用未知字段合并会把用户已删除的旧条目"复活"。一致性由
 /// `current_fields_match_serialized_provider_config_keys` 守卫测试锁定。
-const CURRENT_PROVIDER_FIELDS: [&str; 7] = [
+const CURRENT_PROVIDER_FIELDS: [&str; 8] = [
     "credentials",
     "hidden_quotas",
     "primary_quotas",
@@ -479,6 +485,7 @@ const CURRENT_PROVIDER_FIELDS: [&str; 7] = [
     "quota_usage_steps",
     "quota_threshold_overrides",
     "history_retention_days",
+    "accounts",
 ];
 
 /// Provider 动态配置字段都是当前领域状态的完整快照。
@@ -1692,6 +1699,12 @@ mod tests {
                 PersistedQuotaRuleGroups::default(),
             )]),
             history_retention_days: HashMap::from([("p".to_string(), 30)]),
+            accounts: vec![ProviderAccount {
+                id: "work".to_string(),
+                provider: "codex".to_string(),
+                label: None,
+                source: crate::models::AuthSource::Key,
+            }],
             provider_layout: Some(Vec::new()),
             enabled_providers: Some(HashMap::new()),
             provider_order: Some(Vec::new()),

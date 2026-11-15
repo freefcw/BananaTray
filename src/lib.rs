@@ -11,6 +11,7 @@ pub mod application;
 #[allow(dead_code)]
 pub mod bootstrap;
 mod builtin_provider_manifest;
+pub mod credentials_store;
 #[cfg(all(target_os = "linux", feature = "app"))]
 mod dbus;
 pub mod history;

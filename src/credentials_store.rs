@@ -1,0 +1,147 @@
+//! `credentials.json` — BananaTray 托管密钥的持久化存储。
+//!
+//! 与 `settings.json` 分离：settings 存用户偏好（可读可备份），
+//! credentials 存账号密钥（文件权限 0600，原子写入）。
+//! 目前只承载 `AuthSource::Key` 账号实例的 token；
+//! 后续应用内 OAuth 的 access/refresh token 也写入这里。
+
+use crate::platform::atomic_file::write_private_file_atomically;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// credentials.json 中单个账号实例的密钥记录。
+///
+/// 扁平字段设计为后续扩展预留：OAuth 落地后可增加
+/// `refresh_token` / `expires_at` 等可选字段而不破坏已有文件。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AccountSecret {
+    /// `AuthSource::Key` 来源的密钥值。
+    pub token: String,
+}
+
+/// credentials.json 的完整持久化模型。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CredentialsStore {
+    #[serde(default)]
+    version: u32,
+    /// key = 账号实例 id_key（如 `codex@work`）。
+    #[serde(default)]
+    entries: BTreeMap<String, AccountSecret>,
+}
+
+impl CredentialsStore {
+    pub fn token_for(&self, account_id_key: &str) -> Option<&str> {
+        self.entries
+            .get(account_id_key)
+            .map(|secret| secret.token.as_str())
+            .filter(|token| !token.is_empty())
+    }
+
+    pub fn set_token(&mut self, account_id_key: &str, token: String) {
+        self.entries
+            .insert(account_id_key.to_string(), AccountSecret { token });
+    }
+
+    pub fn remove(&mut self, account_id_key: &str) -> bool {
+        self.entries.remove(account_id_key).is_some()
+    }
+
+    /// 所有 id_key → token 的快照，供 UpdateConfig 注入。
+    pub fn tokens(&self) -> BTreeMap<String, String> {
+        self.entries
+            .iter()
+            .filter(|(_, secret)| !secret.token.is_empty())
+            .map(|(key, secret)| (key.clone(), secret.token.clone()))
+            .collect()
+    }
+
+    fn normalized(self) -> Self {
+        Self {
+            version: CREDENTIALS_VERSION,
+            ..self
+        }
+    }
+}
+
+const CREDENTIALS_VERSION: u32 = 1;
+
+/// credentials.json 的默认存放路径（与 settings.json 同目录）。
+pub fn credentials_path() -> PathBuf {
+    crate::platform::paths::app_config_dir().join("credentials.json")
+}
+
+/// 加载 credentials.json；文件缺失或损坏时返回空 store
+/// （损坏不打断启动——最坏后果是 Key 账号报"密钥缺失"，而非全部设置回退）。
+pub fn load(path: &Path) -> CredentialsStore {
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(_) => return CredentialsStore::default(),
+    };
+    match serde_json::from_str::<CredentialsStore>(&content) {
+        Ok(store) => store.normalized(),
+        Err(err) => {
+            log::warn!(
+                target: "settings",
+                "credentials.json 解析失败，按空存储处理: {}",
+                err
+            );
+            CredentialsStore::default()
+        }
+    }
+}
+
+/// 原子写入 credentials.json（0600）。
+pub fn save(path: &Path, store: &CredentialsStore) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut store = store.clone();
+    store.version = CREDENTIALS_VERSION;
+    let content = serde_json::to_string_pretty(&store)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    write_private_file_atomically(path, content.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_persists_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.json");
+
+        let mut store = CredentialsStore::default();
+        store.set_token("codex@work", "secret-token".to_string());
+        save(&path, &store).unwrap();
+
+        let loaded = load(&path);
+        assert_eq!(loaded.token_for("codex@work"), Some("secret-token"));
+        assert_eq!(loaded.token_for("missing"), None);
+    }
+
+    #[test]
+    fn missing_file_loads_empty_store() {
+        let loaded = load(Path::new("/nonexistent/credentials.json"));
+        assert!(loaded.tokens().is_empty());
+    }
+
+    #[test]
+    fn corrupt_file_loads_empty_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        assert!(load(&path).tokens().is_empty());
+    }
+
+    #[test]
+    fn remove_drops_entry() {
+        let mut store = CredentialsStore::default();
+        store.set_token("codex@work", "t".to_string());
+        assert!(store.remove("codex@work"));
+        assert!(store.token_for("codex@work").is_none());
+    }
+}

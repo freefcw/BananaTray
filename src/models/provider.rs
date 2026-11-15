@@ -7,11 +7,14 @@ use std::borrow::Cow;
 
 /// Provider 统一标识符
 ///
-/// 区分内置 Provider（通过 ProviderKind 标识）和自定义 Provider（通过字符串 ID 标识）
+/// 区分内置 Provider（ProviderKind）、内置类型的额外账号实例
+/// 和自定义 Provider（通过字符串 ID 标识）
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderId {
-    /// 内置 Provider
+    /// 内置 Provider 的默认账号（本机登录态）
     BuiltIn(ProviderKind),
+    /// 内置 Provider 的额外账号实例；id_key 为 `{kind}@{slug}`（如 `codex@work`）
+    Account(ProviderKind, String),
     /// 自定义 Provider（YAML 声明），格式为 "name:source"
     Custom(String),
 }
@@ -21,22 +24,43 @@ impl ProviderId {
     pub fn id_key(&self) -> String {
         match self {
             ProviderId::BuiltIn(kind) => kind.id_key().to_string(),
+            ProviderId::Account(kind, slug) => format!("{}@{}", kind.id_key(), slug),
             ProviderId::Custom(id) => id.clone(),
         }
     }
 
     /// 从标识符反查 ProviderId
     ///
-    /// 内置 Provider 返回 BuiltIn，未知标识符返回 Custom
+    /// `{内置key}@{slug}` 解析为 Account；纯内置 key 返回 BuiltIn，其余返回 Custom。
+    /// 自定义 Provider 校验禁止 `{内置key}@` 前缀，因此不会撞名。
     pub fn from_id_key(key: &str) -> Self {
+        if let Some((head, slug)) = key.split_once('@') {
+            if !slug.is_empty() && !slug.contains('@') && !slug.contains(':') && !slug.contains('#')
+            {
+                if let Some(kind) = ProviderKind::from_id_key(head) {
+                    return ProviderId::Account(kind, slug.to_string());
+                }
+            }
+        }
         ProviderKind::from_id_key(key)
             .map(ProviderId::BuiltIn)
             .unwrap_or_else(|| ProviderId::Custom(key.to_string()))
     }
 
-    /// 判断是否为内置 Provider
+    /// 判断是否为内置 Provider 的默认账号（不含账号实例）
     pub fn is_builtin(&self) -> bool {
         matches!(self, ProviderId::BuiltIn(_))
+    }
+
+    /// 判断是否为内置 Provider 的额外账号实例
+    pub fn is_account(&self) -> bool {
+        matches!(self, ProviderId::Account(..))
+    }
+
+    /// 账号实例在凭证快照中的 secret key（`{id_key}#token`）。
+    /// 内置/自定义 id 不会走到这条约定，仅账号实例的 `Key` 来源使用。
+    pub fn credential_key(&self) -> String {
+        format!("{}#token", self.id_key())
     }
 
     /// 判断是否为自定义 Provider
@@ -44,18 +68,33 @@ impl ProviderId {
         matches!(self, ProviderId::Custom(_))
     }
 
-    /// 如果是内置 Provider，返回 Some(ProviderKind)，否则返回 None
+    /// 判断是否为动态实例（账号实例或自定义 Provider）。
+    /// 动态实例的数量随用户配置变化，需要在热重载/配置同步时增删状态。
+    pub fn is_dynamic(&self) -> bool {
+        !matches!(self, ProviderId::BuiltIn(_))
+    }
+
+    /// 如果是内置 Provider 的默认账号，返回 Some(ProviderKind)，否则返回 None
     pub fn as_builtin(&self) -> Option<ProviderKind> {
         match self {
             ProviderId::BuiltIn(kind) => Some(*kind),
-            ProviderId::Custom(_) => None,
+            ProviderId::Account(..) | ProviderId::Custom(_) => None,
         }
     }
 
-    /// 获取 ProviderKind（如果是自定义 Provider 则返回 ProviderKind::Custom）
+    /// 账号实例的 slug（仅 Account 变体有值）
+    pub fn account_slug(&self) -> Option<&str> {
+        match self {
+            ProviderId::Account(_, slug) => Some(slug),
+            _ => None,
+        }
+    }
+
+    /// 获取 ProviderKind（自定义 Provider 返回 ProviderKind::Custom；
+    /// 账号实例返回其驱动类型的 kind）
     pub fn kind(&self) -> ProviderKind {
         match self {
-            ProviderId::BuiltIn(kind) => *kind,
+            ProviderId::BuiltIn(kind) | ProviderId::Account(kind, _) => *kind,
             ProviderId::Custom(_) => ProviderKind::Custom,
         }
     }
@@ -313,6 +352,36 @@ mod tests {
             Some(ProviderKind::Windsurf)
         );
         assert_eq!(ProviderKind::from_id_key("unknown"), None);
+    }
+
+    #[test]
+    fn test_provider_id_account_round_trip() {
+        let id = ProviderId::Account(ProviderKind::Codex, "work".to_string());
+        assert_eq!(id.id_key(), "codex@work");
+        assert_eq!(ProviderId::from_id_key("codex@work"), id);
+        assert!(id.is_account() && id.is_dynamic() && !id.is_builtin());
+        assert_eq!(id.as_builtin(), None);
+        assert_eq!(id.account_slug(), Some("work"));
+        assert_eq!(id.kind(), ProviderKind::Codex);
+    }
+
+    #[test]
+    fn test_provider_id_from_id_key_rejects_malformed_account_keys() {
+        // `@` 后为空、二次分隔、含 `:`/`#` 的 key 都不能解析成账号实例，
+        // 统一回落 Custom，保住内置/自定义边界。
+        for key in [
+            "codex@",
+            "codex@@x",
+            "codex@a@b",
+            "codex@a:b",
+            "codex@a#b",
+            "nosuchkind@work",
+        ] {
+            match ProviderId::from_id_key(key) {
+                ProviderId::Custom(custom) => assert_eq!(custom, key),
+                other => panic!("{key} 解析成了 {other:?}，期望 Custom"),
+            }
+        }
     }
 }
 

@@ -1,3 +1,4 @@
+use super::auth::ProviderAccount;
 use super::provider::{ProviderId, ProviderKind};
 use super::quota::{
     QuotaInfo, QuotaRuleOverrides, QuotaRules, QuotaThresholdUnit, QuotaThresholds,
@@ -277,6 +278,11 @@ pub struct ProviderConfig {
     pub quota_threshold_overrides: HashMap<String, QuotaRuleOverrides>,
     /// 按 provider 覆盖的历史保留天数。缺项表示跟随全局。
     pub history_retention_days: HashMap<String, u16>,
+    /// 额外账号实例（默认账号 = 本机登录态，隐式存在，不在此表）。
+    ///
+    /// 每条实例是一个独立的监控条目（独立的卡片 / 历史 / 告警 / 阈值），
+    /// ProviderId 为 `Account(kind, slug)`，id_key 为 `{kind}@{slug}`。
+    pub accounts: Vec<ProviderAccount>,
 }
 
 impl Default for ProviderConfig {
@@ -289,6 +295,7 @@ impl Default for ProviderConfig {
             quota_usage_steps: HashMap::new(),
             quota_threshold_overrides: HashMap::new(),
             history_retention_days: HashMap::new(),
+            accounts: Vec::new(),
         }
     }
 }
@@ -344,6 +351,26 @@ impl ProviderConfig {
         self.quota_usage_steps.remove(&key);
         self.quota_threshold_overrides.remove(&key);
         self.history_retention_days.remove(&key);
+        self.accounts.retain(|account| account.id_key() != key);
+    }
+
+    /// 按 ProviderId 查找已配置的账号实例。
+    pub fn account_by_id(&self, id: &ProviderId) -> Option<&ProviderAccount> {
+        let key = id.id_key();
+        self.accounts.iter().find(|a| a.id_key() == key)
+    }
+
+    /// 为配置中存在但 layout 缺失的账号实例补登记条目。
+    /// 新实例默认进 sidebar 且启用——用户显式添加的账号默认就是要监控的。
+    pub fn register_discovered_accounts(&mut self) {
+        for account in &self.accounts {
+            if let Some(id) = account.provider_id() {
+                if !self.has_layout_item(&id) {
+                    self.provider_layout
+                        .push(ProviderLayoutItem::new(id.id_key(), true, true));
+                }
+            }
+        }
     }
 
     pub fn quota_usage_step(&self, id: &ProviderId) -> Option<u8> {

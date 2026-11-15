@@ -239,7 +239,9 @@ impl ProviderManager {
     /// 按 ProviderId 统一查找 Provider
     fn provider_for_id(&self, id: &ProviderId) -> Option<&(dyn ProviderEntry + '_)> {
         match id {
-            ProviderId::BuiltIn(kind) => self.provider_for_kind(*kind),
+            ProviderId::BuiltIn(kind) | ProviderId::Account(kind, _) => {
+                self.provider_for_kind(*kind)
+            }
             ProviderId::Custom(custom_id) => self.custom_provider_by_id(custom_id),
         }
     }
@@ -286,7 +288,9 @@ impl ProviderManager {
 
     fn display_label_for(id: &ProviderId, provider: &dyn ProviderEntry) -> String {
         match id {
-            ProviderId::BuiltIn(_) => provider.descriptor().metadata.display_name,
+            ProviderId::BuiltIn(_) | ProviderId::Account(..) => {
+                provider.descriptor().metadata.display_name
+            }
             ProviderId::Custom(_) => id.to_string(),
         }
     }
@@ -524,7 +528,7 @@ mod tests {
             .into_iter()
             .filter_map(|status| match status.provider_id {
                 ProviderId::Custom(id) => Some(id),
-                ProviderId::BuiltIn(_) => None,
+                _ => None,
             })
             .collect();
 

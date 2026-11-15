@@ -257,6 +257,7 @@ pub fn format_header_status_kind(kind: HeaderStatusKind) -> &'static str {
 pub fn format_provider_id(id: &ProviderId) -> String {
     match id {
         ProviderId::BuiltIn(kind) => kind.id_key().to_string(),
+        ProviderId::Account(..) => id.id_key(),
         ProviderId::Custom(s) => s.clone(),
     }
 }

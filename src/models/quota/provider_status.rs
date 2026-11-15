@@ -78,6 +78,10 @@ pub struct ProviderStatus {
     /// 可兑换的限流重置。与配额分开保存，避免被画成额度、积分或次数。
     #[serde(default)]
     pub rate_limit_resets: RateLimitResetSnapshot,
+    /// 账号实例的展示名后缀（仅 `ProviderId::Account`，如 "Codex · 工作" 的 "工作"）。
+    /// 由 `ProviderAccount.label` 或 slug 填充；默认账号为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
     /// 账号邮箱（可选，用于 UI 展示）
     pub account_email: Option<String>,
     /// 账号层级（如 "Pro", "Max", "Free", "Business"）
@@ -135,6 +139,7 @@ impl ProviderStatus {
             connection: ConnectionStatus::Disconnected,
             quotas: vec![],
             rate_limit_resets: RateLimitResetSnapshot::default(),
+            account_label: None,
             account_email: None,
             account_tier: None,
             runtime_source_label: None,
@@ -188,6 +193,10 @@ impl ProviderStatus {
             self.provider_capability = other.provider_capability;
             changed = true;
         }
+        if self.account_label != other.account_label {
+            self.account_label = other.account_label.clone();
+            changed = true;
+        }
         changed
     }
 
@@ -234,6 +243,17 @@ impl ProviderStatus {
         self.runtime_source_label
             .as_deref()
             .unwrap_or(&self.metadata.source_label)
+    }
+
+    /// 用户可见展示名：默认账号为 `display_name`，账号实例为 `display_name · label`。
+    /// label 缺省时用实例 slug 兜底。
+    pub fn display_label(&self) -> std::borrow::Cow<'_, str> {
+        match &self.account_label {
+            Some(label) => {
+                std::borrow::Cow::Owned(format!("{} · {}", self.metadata.display_name, label))
+            }
+            None => std::borrow::Cow::Borrowed(self.metadata.display_name.as_str()),
+        }
     }
 
     pub fn supports_refresh(&self) -> bool {
