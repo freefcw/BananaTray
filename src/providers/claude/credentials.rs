@@ -19,9 +19,9 @@ pub struct ClaudeOAuthCredentials {
 }
 
 impl ClaudeOAuthCredentials {
-    /// 从 ~/.claude/.credentials.json 加载凭证
-    pub fn load() -> ProviderResult<Self> {
-        let path = Self::credentials_path();
+    /// 从 `config_dir/.credentials.json` 加载凭证；`config_dir=None` 走默认 `~/.claude`。
+    pub fn load(config_dir: Option<&std::path::Path>) -> ProviderResult<Self> {
+        let path = Self::credentials_path_for(config_dir);
 
         let content = std::fs::read_to_string(&path)
             .map_err(|_| ProviderError::config_missing("~/.claude/.credentials.json"))?;
@@ -58,8 +58,8 @@ impl ClaudeOAuthCredentials {
     }
 
     /// 尝试加载凭证，失败返回 None
-    pub fn try_load() -> Option<Self> {
-        Self::load().ok()
+    pub fn try_load(config_dir: Option<&std::path::Path>) -> Option<Self> {
+        Self::load(config_dir).ok()
     }
 
     /// Token 是否需要刷新（过期或 5 分钟内过期）
@@ -85,12 +85,15 @@ impl ClaudeOAuthCredentials {
         }
     }
 
-    /// 凭证文件路径
-    pub fn credentials_path() -> PathBuf {
-        dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".claude")
-            .join(".credentials.json")
+    /// 凭证文件路径；`config_dir` 为账号实例的 `CLAUDE_CONFIG_DIR`。
+    pub fn credentials_path_for(config_dir: Option<&std::path::Path>) -> PathBuf {
+        match config_dir {
+            Some(dir) => dir.join(".credentials.json"),
+            None => dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".claude")
+                .join(".credentials.json"),
+        }
     }
 
     /// 当前时间（毫秒时间戳）
@@ -137,8 +140,9 @@ pub fn refresh_oauth_token(refresh_token: &str) -> ProviderResult<TokenRefreshRe
 }
 
 /// 原子保存凭证到文件（先写临时文件再 rename，不会破坏原文件）
+/// 只允许对默认登录态调用；ConfigDir 账号目录只读，token 续期由目录内 CLI 负责。
 pub fn save_credentials_atomic(creds: &ClaudeOAuthCredentials) -> ProviderResult<()> {
-    let path = ClaudeOAuthCredentials::credentials_path();
+    let path = ClaudeOAuthCredentials::credentials_path_for(None);
 
     // 读取现有文件，解析失败则报错（不覆盖损坏文件）
     let existing = std::fs::read_to_string(&path)

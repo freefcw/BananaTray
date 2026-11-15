@@ -211,7 +211,7 @@ impl ClaudeCliProbe {
 }
 
 impl UsageProbe for ClaudeCliProbe {
-    fn probe(&self) -> ProviderResult<Vec<QuotaInfo>> {
+    fn probe(&self, config_dir: Option<&std::path::Path>) -> ProviderResult<Vec<QuotaInfo>> {
         let runner = InteractiveRunner::new();
         let options = InteractiveOptions {
             timeout: Duration::from_secs(25),
@@ -219,7 +219,11 @@ impl UsageProbe for ClaudeCliProbe {
             working_directory: Some(Self::probe_working_directory()),
             arguments: vec!["--allowed-tools".to_string(), "".to_string()],
             auto_responses: Self::auto_responses(),
+            // 排除进程级 OAuth token：它只会劫持默认账号，对命名账号是污染源。
             environment_exclusions: vec!["CLAUDE_CODE_OAUTH_TOKEN".to_string()],
+            environment_overrides: config_dir
+                .map(|dir| vec![("CLAUDE_CONFIG_DIR".to_string(), dir.display().to_string())])
+                .unwrap_or_default(),
             send_enter_every: Some(Duration::from_millis(500)), // 周期性发送 Enter 以渲染 /usage
             ..Default::default()
         };
@@ -256,7 +260,7 @@ impl UsageProbe for ClaudeCliProbe {
         Ok(quotas)
     }
 
-    fn is_available(&self) -> bool {
+    fn is_available(&self, _config_dir: Option<&std::path::Path>) -> bool {
         cli::command_exists(CLAUDE_CLI)
     }
 }
