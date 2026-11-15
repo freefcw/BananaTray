@@ -36,18 +36,22 @@ impl AiProvider for GrokProvider {
         }
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        if auth_path().exists() {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        if auth_path(ctx.config_dir()).exists() {
             Ok(())
         } else {
-            Err(ProviderError::config_missing("~/.grok/auth.json"))
+            Err(ProviderError::config_missing("auth.json"))
         }
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let mut credentials = load_credentials()?;
-        ensure_access_token(&mut credentials);
-        let body = fetch_billing_authed(&mut credentials)?;
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        let home = ctx.config_dir();
+        let mut credentials = load_credentials(home)?;
+        // ConfigDir 账号目录只读：不主动刷新、不写回，续期由目录内 CLI 负责。
+        if home.is_none() {
+            ensure_access_token(&mut credentials);
+        }
+        let body = fetch_billing_authed(&mut credentials, home.is_none())?;
         Ok(RefreshData::with_account(
             parse_usage_response(&body)?,
             credentials.email,
@@ -56,13 +60,24 @@ impl AiProvider for GrokProvider {
     }
 }
 
-impl ProviderCapabilities for GrokProvider {}
+impl ProviderCapabilities for GrokProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::ConfigDir]
+    }
+}
 
-/// 先用当前 token 拉 billing；401/403 时刷新一次再重试。
-fn fetch_billing_authed(credentials: &mut GrokCredentials) -> ProviderResult<String> {
+/// 先用当前 token 拉 billing；默认登录态 401/403 时刷新一次再重试，
+/// ConfigDir 账号直接报告会话过期（续期归该目录的 grok CLI）。
+fn fetch_billing_authed(
+    credentials: &mut GrokCredentials,
+    allow_refresh: bool,
+) -> ProviderResult<String> {
     match fetch_billing(&credentials.access_token) {
         Ok(body) => Ok(body),
         Err(err) if is_auth_error(&err) => {
+            if !allow_refresh {
+                return Err(session_expired());
+            }
             refresh_and_reload(credentials).map_err(|_| session_expired())?;
             fetch_billing(&credentials.access_token).map_err(map_billing_error)
         }

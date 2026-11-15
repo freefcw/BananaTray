@@ -22,8 +22,12 @@ pub(super) struct GrokCredentials {
     pub oidc_client_id: Option<String>,
 }
 
-pub(super) fn auth_path() -> PathBuf {
-    grok_home().join(AUTH_FILE)
+pub(super) fn auth_path(home: Option<&Path>) -> PathBuf {
+    match home {
+        // ConfigDir 账号的 GROK_HOME。
+        Some(dir) => dir.join(AUTH_FILE),
+        None => grok_home().join(AUTH_FILE),
+    }
 }
 
 fn grok_home() -> PathBuf {
@@ -38,8 +42,8 @@ fn grok_home() -> PathBuf {
         .join(".grok")
 }
 
-pub(super) fn load_credentials() -> ProviderResult<GrokCredentials> {
-    load_credentials_from_path(&auth_path())
+pub(super) fn load_credentials(home: Option<&Path>) -> ProviderResult<GrokCredentials> {
+    load_credentials_from_path(&auth_path(home))
 }
 
 pub(super) fn load_credentials_from_path(path: &Path) -> ProviderResult<GrokCredentials> {
@@ -166,6 +170,7 @@ fn percent_encode(value: &str) -> String {
 }
 
 /// 用 refresh_token 换新的 access token，并原子写回 `auth.json`。
+/// 仅对默认登录态调用；ConfigDir 账号目录只读。
 fn refresh_access_token(credentials: &GrokCredentials) -> ProviderResult<()> {
     let refresh_token = credentials
         .refresh_token
@@ -184,14 +189,14 @@ fn refresh_access_token(credentials: &GrokCredentials) -> ProviderResult<()> {
     let response = http_client::post_form(&token_url(issuer), &[], &body)
         .map_err(|err| ProviderError::classify(&err))?;
     let refreshed = parse_refresh_response(&response, time_utils::now_epoch_secs())?;
-    save_refreshed_tokens(&auth_path(), &credentials.session_key, &refreshed)
+    save_refreshed_tokens(&auth_path(None), &credentials.session_key, &refreshed)
 }
 
 /// 刷新成功后尽量读回磁盘上的最新 session。读失败时保留内存里的旧值，
 /// 让调用方仍可用当前 token 再试一次，而不是直接当成过期。
 pub(super) fn refresh_and_reload(credentials: &mut GrokCredentials) -> ProviderResult<()> {
     refresh_access_token(credentials)?;
-    if let Ok(reloaded) = load_credentials() {
+    if let Ok(reloaded) = load_credentials(None) {
         *credentials = reloaded;
     }
     Ok(())
