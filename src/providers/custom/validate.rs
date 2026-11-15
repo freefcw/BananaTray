@@ -28,6 +28,15 @@ pub(super) fn validate(def: &CustomProviderDef) -> Result<()> {
             def.id
         );
     }
+    if !matches!(
+        crate::models::ProviderId::from_id_key(&def.id),
+        crate::models::ProviderId::Custom(_)
+    ) {
+        anyhow::bail!(
+            "custom provider id '{}' collides with a built-in account-instance key ('kind@slug'); choose a unique id",
+            def.id
+        );
+    }
     if reserved_suffix_without_owned_metadata(def) {
         anyhow::bail!(
             "custom provider id '{}' uses a reserved suffix; :newapi and :script belong to providers created by Settings",

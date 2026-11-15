@@ -335,6 +335,21 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_rejects_account_instance_shaped_id() {
+        // `{builtin}@{slug}` 是账号实例的保留形状；允许它会把
+        // custom provider 的状态错误解析成内置账号。
+        for reserved in ["codex@backup", "claude@work"] {
+            let mut def = make_minimal_def();
+            def.id = reserved.to_string();
+            let error = validate(&def).unwrap_err().to_string();
+            assert!(
+                error.contains("account-instance"),
+                "unexpected error: {error}"
+            );
+        }
+    }
+
+    #[test]
     fn test_validate_empty_display_name() {
         let mut def = make_minimal_def();
         def.metadata.display_name = String::new();
