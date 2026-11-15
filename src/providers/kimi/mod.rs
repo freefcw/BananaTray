@@ -32,8 +32,9 @@ impl AiProvider for KimiProvider {
         }
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        if get_token().is_some() {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        ctx.require_token("KIMI_AUTH_TOKEN")?;
+        if ctx.managed_token_or(get_token).is_some() {
             Ok(())
         } else if kimi_cli_exists() {
             Err(ProviderError::config_missing("KIMI_AUTH_TOKEN"))
@@ -42,11 +43,18 @@ impl AiProvider for KimiProvider {
         }
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let token = get_token().ok_or_else(|| ProviderError::config_missing("KIMI_AUTH_TOKEN"))?;
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        ctx.require_token("KIMI_AUTH_TOKEN")?;
+        let token = ctx
+            .managed_token_or(get_token)
+            .ok_or_else(|| ProviderError::config_missing("KIMI_AUTH_TOKEN"))?;
         let body = fetch_usage(&token)?;
         Ok(RefreshData::quotas_only(parse_usage_response(&body)?))
     }
 }
 
-impl ProviderCapabilities for KimiProvider {}
+impl ProviderCapabilities for KimiProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::Key]
+    }
+}

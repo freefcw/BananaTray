@@ -28,6 +28,21 @@ impl Default for CopilotProvider {
 }
 
 impl CopilotProvider {
+    /// 命名 ApiKey 账号只用托管 token，禁止回落到本机默认账号的隐式来源。
+    fn token_status(&self, ctx: &ProviderExecutionContext<'_>) -> CopilotTokenStatus {
+        match ctx.managed_token() {
+            Some(t) => CopilotTokenStatus {
+                token: Some(t.to_string()),
+                source: CopilotTokenSource::ConfigFile,
+            },
+            None if ctx.is_missing_token() => CopilotTokenStatus {
+                token: None,
+                source: CopilotTokenSource::None,
+            },
+            None => resolve_token(ctx.provider_credentials.get_credential("github_token")),
+        }
+    }
+
     pub fn new() -> Self {
         Self
     }
@@ -99,8 +114,7 @@ impl AiProvider for CopilotProvider {
     }
 
     async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        let settings_token = ctx.provider_credentials.get_credential("github_token");
-        let token_status = resolve_token(settings_token);
+        let token_status = self.token_status(ctx);
         let available = token_status.token.is_some();
         debug!(
             target: "providers",
@@ -117,8 +131,7 @@ impl AiProvider for CopilotProvider {
 
     async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
         let start = std::time::Instant::now();
-        let settings_token = ctx.provider_credentials.get_credential("github_token");
-        let token_status = resolve_token(settings_token);
+        let token_status = self.token_status(ctx);
 
         let token = token_status
             .token
@@ -166,6 +179,10 @@ impl AiProvider for CopilotProvider {
 }
 
 impl ProviderCapabilities for CopilotProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::Key]
+    }
+
     fn settings_capability(&self) -> SettingsCapability {
         copilot_settings_capability()
     }

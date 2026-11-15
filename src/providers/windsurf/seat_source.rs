@@ -63,6 +63,15 @@ pub fn fetch_refresh_data(spec: &CodeiumFamilySpec) -> Result<RefreshData> {
     }
 
     let api_key = get_api_key(spec)?;
+    fetch_refresh_data_with_key(spec, &api_key)
+}
+
+/// 用显式 api_key 调用 seat API（命名 Key 账号：不读本机 vscdb）。
+pub fn fetch_refresh_data_with_key(spec: &CodeiumFamilySpec, api_key: &str) -> Result<RefreshData> {
+    if spec.kind != crate::models::ProviderKind::Windsurf {
+        return Err(ProviderError::unavailable("seat API only available for Devin").into());
+    }
+
     let url = format!(
         "{}/exa.seat_management_pb.SeatManagementService/GetUserStatus",
         SEAT_API_BASE
@@ -81,7 +90,7 @@ pub fn fetch_refresh_data(spec: &CodeiumFamilySpec) -> Result<RefreshData> {
         app_version
     );
 
-    let request_body = build_request_body(spec, &api_key, app_version.as_deref())?;
+    let request_body = build_request_body(spec, api_key, app_version.as_deref())?;
     let response_text = crate::providers::common::http_client::post_json(&url, &[], &request_body)
         .with_context(|| format!("POST {} failed", url))?;
 

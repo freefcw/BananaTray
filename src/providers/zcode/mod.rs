@@ -20,6 +20,17 @@ use std::borrow::Cow;
 
 super::define_unit_provider!(ZCodeProvider);
 
+impl ZCodeProvider {
+    /// 命名 ApiKey 账号只用托管 key（走 ConfigFile 优先级，跳过本地隐式来源）。
+    fn credential(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<ZCodeCredential> {
+        ctx.require_token("zcode_api_key")?;
+        let configured = ctx
+            .managed_token()
+            .or_else(|| ctx.provider_credentials.get_credential("zcode_api_key"));
+        resolve_token(configured)
+    }
+}
+
 fn zcode_settings_capability() -> SettingsCapability {
     SettingsCapability::TokenInput(TokenInputCapability {
         credential_key: "zcode_api_key",
@@ -49,7 +60,7 @@ impl AiProvider for ZCodeProvider {
     }
 
     async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        let credential = resolve_token(ctx.provider_credentials.get_credential("zcode_api_key"))?;
+        let credential = self.credential(ctx)?;
         debug!(
             target: "providers",
             "ZCode availability: ok (token source: {}, gateway: {})",
@@ -60,7 +71,7 @@ impl AiProvider for ZCodeProvider {
     }
 
     async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let credential = resolve_token(ctx.provider_credentials.get_credential("zcode_api_key"))?;
+        let credential = self.credential(ctx)?;
         debug!(
             target: "providers",
             "zcode: fetching coding-plan quota (token source: {}, gateway: {})",
@@ -79,6 +90,10 @@ impl AiProvider for ZCodeProvider {
 }
 
 impl ProviderCapabilities for ZCodeProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::Key]
+    }
+
     fn settings_capability(&self) -> SettingsCapability {
         zcode_settings_capability()
     }

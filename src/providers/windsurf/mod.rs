@@ -21,14 +21,30 @@ impl AiProvider for WindsurfProvider {
         codeium_family::descriptor(&WINDSURF_SPEC)
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        if !ctx.is_local_default() {
+            // 命名 Key 账号：seat API 是唯一干净来源（live/cache 属于本机当前登录）。
+            ctx.require_token("windsurf_api_key")?;
+            return if ctx.managed_token().is_some() {
+                Ok(())
+            } else {
+                Err(ProviderError::config_missing("windsurf_api_key"))
+            };
+        }
         if codeium_family::has_cache_db(&WINDSURF_SPEC) {
             return Ok(());
         }
         Ok(codeium_family::classify_unavailable(&WINDSURF_SPEC)?)
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        if let Some(token) = ctx.managed_token() {
+            return Ok(seat_source::fetch_refresh_data_with_key(
+                &WINDSURF_SPEC,
+                token,
+            )?);
+        }
+        ctx.require_token("windsurf_api_key")?;
         Ok(refresh_windsurf()?)
     }
 }
@@ -156,7 +172,11 @@ fn merge_seat_and_cache_quotas(seat_data: &RefreshData, cache_data: &RefreshData
     }
 }
 
-impl ProviderCapabilities for WindsurfProvider {}
+impl ProviderCapabilities for WindsurfProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::Key]
+    }
+}
 
 #[cfg(test)]
 fn assert_source_labels_are_translated() {

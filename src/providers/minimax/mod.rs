@@ -34,20 +34,27 @@ impl AiProvider for MiniMaxProvider {
         }
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        if get_api_key().is_some() {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        ctx.require_token("MINIMAX_API_KEY")?;
+        if ctx.managed_token_or(get_api_key).is_some() {
             Ok(())
         } else {
             Err(ProviderError::config_missing("MINIMAX_API_KEY"))
         }
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let api_key =
-            get_api_key().ok_or_else(|| ProviderError::config_missing("MINIMAX_API_KEY"))?;
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        ctx.require_token("MINIMAX_API_KEY")?;
+        let api_key = ctx
+            .managed_token_or(get_api_key)
+            .ok_or_else(|| ProviderError::config_missing("MINIMAX_API_KEY"))?;
         let body = fetch_remains(api_url(), &api_key)?;
         Ok(RefreshData::quotas_only(parse_remains_response(&body)?))
     }
 }
 
-impl ProviderCapabilities for MiniMaxProvider {}
+impl ProviderCapabilities for MiniMaxProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::Key]
+    }
+}
