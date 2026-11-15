@@ -72,6 +72,8 @@ pub enum NotificationEffect {
         title_key: &'static str,
         body_key: &'static str,
     },
+    /// 条目观测到的登录身份与绑定基线不一致（本机/托管目录换了账号）。
+    IdentitySwitched { provider_name: String },
     Quota {
         event: QuotaNotificationEvent,
         with_sound: bool,

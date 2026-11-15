@@ -1676,3 +1676,77 @@ fn hidden_extra_usage_card_leaves_status_and_alerts_until_balance_returns() {
         Some(QuotaNotificationEvent::Exhausted { .. })
     ));
 }
+
+fn success_with_email(email: &str) -> RefreshResult {
+    RefreshResult::Success {
+        data: RefreshData {
+            quotas: vec![QuotaInfo::new("session", 50.0, 100.0)],
+            account_email: Some(email.to_string()),
+            account_tier: None,
+            source_label: None,
+            rate_limit_resets: Default::default(),
+        },
+    }
+}
+
+fn finish_refresh(session: &mut AppSession, result: RefreshResult) -> Vec<AppEffect> {
+    reduce(
+        session,
+        AppAction::RefreshEventReceived(RefreshEvent::Finished(RefreshOutcome {
+            reason: None,
+            id: pid(ProviderKind::Claude),
+            result,
+        })),
+    )
+}
+
+fn has_history_append(effects: &[AppEffect]) -> bool {
+    has_effect(effects, |e| {
+        matches!(
+            e,
+            AppEffect::Common(CommonEffect::History(
+                crate::history::HistoryJob::Append { .. }
+            ))
+        )
+    })
+}
+
+fn has_identity_notification(effects: &[AppEffect]) -> bool {
+    has_effect(effects, |e| {
+        matches!(
+            e,
+            AppEffect::Common(CommonEffect::Notification(
+                NotificationEffect::IdentitySwitched { .. }
+            ))
+        )
+    })
+}
+
+#[test]
+fn identity_switch_withholds_history_and_notifies_once() {
+    let mut session = make_session();
+    session
+        .settings
+        .provider
+        .set_enabled(&pid(ProviderKind::Claude), true);
+
+    // 首次成功：绑定身份基线，正常进历史
+    let effects = finish_refresh(&mut session, success_with_email("a@x.com"));
+    assert!(has_history_append(&effects));
+    assert!(!has_identity_notification(&effects));
+
+    // 换号：样本被扣住（不进历史、不告警），通知一次
+    let effects = finish_refresh(&mut session, success_with_email("b@x.com"));
+    assert!(!has_history_append(&effects));
+    assert!(has_identity_notification(&effects));
+
+    // 仍处于切换状态：不再重复通知，历史继续被扣
+    let effects = finish_refresh(&mut session, success_with_email("b@x.com"));
+    assert!(!has_history_append(&effects));
+    assert!(!has_identity_notification(&effects));
+
+    // 恢复原登录：自愈，历史恢复写入
+    let effects = finish_refresh(&mut session, success_with_email("a@x.com"));
+    assert!(has_history_append(&effects));
+    assert!(!has_identity_notification(&effects));
+}

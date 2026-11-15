@@ -85,22 +85,54 @@ fn process_refresh_outcome(
         return;
     }
 
-    super::history::record_adopted_refresh(
-        session,
-        outcome_id,
-        reason,
-        &result,
-        time.wall_ms,
-        effects,
-    );
+    // 身份守卫：观测身份与绑定基线不一致的样本属于另一个账号，
+    // 不进历史、不触发配额告警——否则两条账号的数据会写进同一条折线。
+    let identity_switched = match &result {
+        RefreshResult::Success { data } => session
+            .provider_store
+            .find_by_id(outcome_id)
+            .is_some_and(|provider| provider.identity_would_switch(data)),
+        _ => false,
+    };
+
+    if !identity_switched {
+        super::history::record_adopted_refresh(
+            session,
+            outcome_id,
+            reason,
+            &result,
+            time.wall_ms,
+            effects,
+        );
+    }
 
     match result {
         RefreshResult::Success { data } => {
             let provider_name = session
                 .provider_store
                 .find_by_id(outcome_id)
-                .map(|provider| provider.display_name().to_string())
+                .map(|provider| provider.display_label().to_string())
                 .unwrap_or_else(|| format!("{}", outcome_id));
+            if identity_switched {
+                // 扣留：卡片照常更新，样本不进历史/告警；首次切换通知一次。
+                let already_flagged = session
+                    .provider_store
+                    .find_by_id(outcome_id)
+                    .is_some_and(|provider| provider.identity_switched);
+                if let Some(provider) = session.provider_store.find_by_id_mut(outcome_id) {
+                    provider.mark_refresh_succeeded(data, time.monotonic);
+                }
+                if !already_flagged {
+                    log::warn!(
+                        target: "providers",
+                        "identity switched on {}: new samples withheld from history and alerts",
+                        outcome_id
+                    );
+                    effects.push(NotificationEffect::IdentitySwitched { provider_name }.into());
+                }
+                effects.push(ContextEffect::Render.into());
+                return;
+            }
             let usage_step_pct = if session.settings.notification.session_quota_notifications {
                 session.settings.provider.effective_quota_usage_step(
                     outcome_id,

@@ -26,6 +26,12 @@ pub(super) fn run(effect: NotificationEffect) {
             title_key,
             body_key,
         } => notify_plain_i18n(title_key, body_key),
+        NotificationEffect::IdentitySwitched { provider_name } => {
+            let title =
+                t!("notification.identity_switched.title", name = provider_name).to_string();
+            let body = t!("notification.identity_switched.body").to_string();
+            send_plain_notification(&title, &body);
+        }
         NotificationEffect::Debug { kind, with_sound } => {
             send_system_notification(&build_debug_alert(kind), with_sound);
         }

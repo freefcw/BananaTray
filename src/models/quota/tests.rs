@@ -712,3 +712,76 @@ fn mark_skipped_preserves_historical_failure_info() {
     assert_eq!(p.update_status, Some(UpdateStatus::Failed));
     assert_eq!(p.error_kind, ErrorKind::NetworkError);
 }
+
+// ========================================================================
+// 身份守卫：bound_identity / identity_switched
+// ========================================================================
+
+fn refresh_data_with_email(email: &str) -> RefreshData {
+    RefreshData {
+        quotas: vec![QuotaInfo::new("session", 50.0, 100.0)],
+        account_email: Some(email.to_string()),
+        account_tier: None,
+        source_label: None,
+        rate_limit_resets: Default::default(),
+    }
+}
+
+#[test]
+fn first_observed_identity_binds_baseline() {
+    let mut p = make_provider(ConnectionStatus::Disconnected);
+    // 基线未绑定前，任何身份都不算切换
+    assert!(!p.identity_would_switch(&refresh_data_with_email("b@x.com")));
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("a@x.com"),
+        std::time::Instant::now(),
+    );
+    assert_eq!(p.bound_identity.as_deref(), Some("a@x.com"));
+    assert!(!p.identity_switched);
+}
+
+#[test]
+fn different_observed_identity_flags_switch() {
+    let mut p = make_provider(ConnectionStatus::Disconnected);
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("a@x.com"),
+        std::time::Instant::now(),
+    );
+    assert!(p.identity_would_switch(&refresh_data_with_email("b@x.com")));
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("b@x.com"),
+        std::time::Instant::now(),
+    );
+    assert!(p.identity_switched);
+    // 基线不被覆盖
+    assert_eq!(p.bound_identity.as_deref(), Some("a@x.com"));
+}
+
+#[test]
+fn identity_guard_self_heals_when_login_returns() {
+    let mut p = make_provider(ConnectionStatus::Disconnected);
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("a@x.com"),
+        std::time::Instant::now(),
+    );
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("b@x.com"),
+        std::time::Instant::now(),
+    );
+    assert!(p.identity_switched);
+    p.mark_refresh_succeeded(
+        refresh_data_with_email("a@x.com"),
+        std::time::Instant::now(),
+    );
+    assert!(!p.identity_switched);
+}
+
+#[test]
+fn missing_identity_never_triggers_guard() {
+    let mut p = make_provider(ConnectionStatus::Disconnected);
+    let no_email = RefreshData::quotas_only(vec![QuotaInfo::new("session", 50.0, 100.0)]);
+    p.mark_refresh_succeeded(no_email.clone(), std::time::Instant::now());
+    p.mark_refresh_succeeded(no_email, std::time::Instant::now());
+    assert!(p.bound_identity.is_none());
+    assert!(!p.identity_switched);
+}

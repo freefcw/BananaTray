@@ -107,6 +107,14 @@ pub struct ProviderStatus {
     /// Provider 能力层级（运行时由 ProviderManager 填充，不序列化）
     #[serde(skip)]
     pub provider_capability: ProviderCapability,
+    /// 身份守卫基线：首次成功刷新观测到的远端身份（当前取 account_email）。
+    /// 只在未绑定时记录；之后观测到不同身份视为"本机登录已切换"。
+    #[serde(skip)]
+    pub bound_identity: Option<String>,
+    /// 当前观测身份与基线不一致（用户在本机/托管目录换了登录）。
+    /// 期间新样本不进历史、不触发配额告警；身份恢复后自动解除。
+    #[serde(skip)]
+    pub identity_switched: bool,
 }
 
 /// serde 默认值：反序列化旧数据时，provider_id 用 Claude 作占位
@@ -149,6 +157,8 @@ impl ProviderStatus {
             last_refreshed_instant: None,
             settings_capability: SettingsCapability::default(),
             provider_capability: ProviderCapability::default(),
+            bound_identity: None,
+            identity_switched: false,
         }
     }
 
@@ -167,6 +177,27 @@ impl ProviderStatus {
         self.update_status = None;
         self.last_failure = None;
         self.error_kind = ErrorKind::default();
+        self.update_identity_guard();
+    }
+
+    /// 身份守卫：有远端身份信号时与基线比对。
+    /// 无身份信号的来源（纯密钥型）跳过守卫，不误伤。
+    fn update_identity_guard(&mut self) {
+        let Some(observed) = self.account_email.as_deref() else {
+            return;
+        };
+        match &self.bound_identity {
+            None => self.bound_identity = Some(observed.to_string()),
+            Some(bound) => self.identity_switched = bound != observed,
+        }
+    }
+
+    /// 判定一份新拉取的数据是否属于别的账号（未落基线前不算切换）。
+    pub fn identity_would_switch(&self, data: &RefreshData) -> bool {
+        match (&self.bound_identity, &data.account_email) {
+            (Some(bound), Some(observed)) => bound != observed,
+            _ => false,
+        }
     }
 
     pub fn mark_unavailable(&mut self, failure: ProviderFailure) {
