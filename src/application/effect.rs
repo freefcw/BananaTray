@@ -54,6 +54,8 @@ pub enum CommonEffect {
 #[derive(Debug)]
 pub enum SettingsEffect {
     PersistSettings,
+    /// 账号密钥发生变化（删除账号等）后把 credentials.json 落盘。
+    PersistCredentials,
     SyncAutoLaunch(bool),
     ApplyLocale(String),
     UpdateLogLevel(String),

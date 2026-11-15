@@ -91,6 +91,9 @@
 - 每个 provider 用 `ProviderCapabilities::extra_auth_methods()` 声明它接受哪些非默认来源，未声明的配置在 `refresh_by_id` 被拒绝。
 - 已接线：`codex` / `claude` / `grok` 支持 `ConfigDir`（含 CLI 子进程环境注入）；`copilot` / `kimi` / `minimax` / `zcode` / `windsurf` 支持 `Key`（Devin Key 账号只走 seat API，本机 live/cache 属于当前桌面登录，不外借）。
 - 账号实例不带默认账号的 `settings_capability`（token 面板读写的是默认账号的 credential key），用户可见名是 `display_label()`：`{display_name} · {label|slug}`。
+- **身份守卫**：每个条目在首次成功刷新时把观测到的 `account_email` 绑定为身份基线；之后观测到不同身份视为"登录已切换"——该样本**不写历史、不触发配额告警**，并发送一次切换通知（持续切换不重复打扰），身份恢复后自动解除并恢复写入。拿不到远端身份信号的来源（纯密钥型）不参与守卫。守卫基线只在内存中维护，应用重启后按重启后的首次观测重新绑定。
+- 账号实例删除（`commit_deleted_provider`）会连带清掉 `credentials.json` 中对应实例的密钥并落盘；启动时也会按 `provider.accounts` 修剪 credentials.json 中已不存在的账号密钥（覆盖手改 settings.json 删除账号的路径）。
+
 ## Provider Capability
 
 `ProviderCapabilities::provider_capability()` 用来声明 provider 的产品语义层级，而不只是“能不能调用 `refresh(ctx)`”。

@@ -49,6 +49,20 @@ impl CredentialsStore {
         self.entries.remove(account_id_key).is_some()
     }
 
+    /// 清理"长得像账号实例但已不在配置里"的密钥；返回是否有条目被清掉。
+    /// 只动 `kind@slug` 形态的 key：其它形态的 key（如未来默认条目的
+    /// OAuth token）不属于账号密钥，不能误删。
+    pub fn retain(&mut self, keep: &std::collections::BTreeSet<String>) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|key, _| {
+            !matches!(
+                crate::models::ProviderId::from_id_key(key),
+                crate::models::ProviderId::Account(..)
+            ) || keep.contains(key)
+        });
+        self.entries.len() != before
+    }
+
     /// 所有 id_key → token 的快照，供 UpdateConfig 注入。
     pub fn tokens(&self) -> BTreeMap<String, String> {
         self.entries
@@ -135,6 +149,22 @@ mod tests {
         let path = dir.path().join("credentials.json");
         std::fs::write(&path, "{ not json").unwrap();
         assert!(load(&path).tokens().is_empty());
+    }
+
+    #[test]
+    fn retain_only_prunes_account_shaped_keys() {
+        let keep = ["kimi@team".to_string()]
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut store = CredentialsStore::default();
+        store.set_token("kimi@team", "t".to_string()); // 配置内 → 保留
+        store.set_token("codex@work", "t".to_string()); // 账号形态但已删 → 清掉
+        store.set_token("codex", "t".to_string()); // 非账号形态 → 不动
+
+        assert!(store.retain(&keep));
+        assert!(store.token_for("kimi@team").is_some());
+        assert!(store.token_for("codex@work").is_none());
+        assert!(store.token_for("codex").is_some());
     }
 
     #[test]

@@ -149,6 +149,10 @@ pub(super) fn commit_deleted_provider(
         .settings
         .provider
         .remove_provider_references(provider_id);
+    // 账号实例被删时连带清掉 credentials.json 里的托管密钥，不留孤儿。
+    if provider_id.is_account() && session.account_credentials.remove(&provider_id.id_key()) {
+        effects.push(SettingsEffect::PersistCredentials.into());
+    }
     session.alert_engine.remove(provider_id);
     if session.settings_ui.selected_provider == *provider_id {
         session.settings_ui.selected_provider = session.first_sidebar_provider();

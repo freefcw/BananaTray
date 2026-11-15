@@ -64,6 +64,20 @@ impl AppState {
         let mut session = AppSession::new(settings, providers);
         session.account_credentials =
             crate::credentials_store::load(&crate::credentials_store::credentials_path());
+        // 手改 settings.json 删了账号后，credentials.json 残留的密钥在启动时清掉。
+        let configured_keys: std::collections::BTreeSet<String> = session
+            .settings
+            .provider
+            .accounts
+            .iter()
+            .map(|account| account.id_key())
+            .collect();
+        if session.account_credentials.retain(&configured_keys) {
+            let path = crate::credentials_store::credentials_path();
+            if let Err(err) = crate::credentials_store::save(&path, &session.account_credentials) {
+                log::warn!(target: "settings", "credentials.json 清理后保存失败: {}", err);
+            }
+        }
         let (history_tx, history_rx) = PersistentJobSender::unbounded();
         let (token_input_wake_tx, token_input_wake_rx) = smol::channel::unbounded();
         debug!(
