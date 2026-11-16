@@ -37,10 +37,11 @@ impl AiProvider for GrokProvider {
     }
 
     async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        if auth_path(ctx.config_dir()).exists() {
+        let path = auth_path(ctx.config_dir());
+        if path.exists() {
             Ok(())
         } else {
-            Err(ProviderError::config_missing("auth.json"))
+            Err(ProviderError::config_missing(&path.display().to_string()))
         }
     }
 
