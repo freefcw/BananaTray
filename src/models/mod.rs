@@ -11,8 +11,8 @@ pub(crate) mod test_helpers;
 
 // 统一 re-export，保持外部 `use crate::models::Xxx` 路径不变
 pub use auth::{
-    normalize_accounts, valid_account_slug, AccountParams, AuthMethod, AuthSource, ProviderAccount,
-    ResolvedAuth,
+    key_account_id_keys, normalize_accounts, valid_account_slug, AccountParams, AuthMethod,
+    AuthSource, ProviderAccount, ResolvedAuth,
 };
 pub use custom_provider_lifecycle::{
     CustomProviderLifecycleFailure, CustomProviderSaveSuccess, NewApiSaveSuccess,

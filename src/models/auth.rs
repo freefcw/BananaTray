@@ -149,6 +149,17 @@ pub fn normalize_accounts(accounts: Vec<ProviderAccount>) -> Vec<ProviderAccount
         .collect()
 }
 
+/// 所有 `Key` 来源账号的 id_key 集合——credentials.json 启动修剪的保留清单。
+/// ConfigDir 账号的凭据由目录内 CLI 持有，不需要托管 token，
+/// 留在清单里会让已从 Key 改为 ConfigDir 的账号密钥永久闲置在磁盘上。
+pub fn key_account_id_keys(accounts: &[ProviderAccount]) -> std::collections::BTreeSet<String> {
+    accounts
+        .iter()
+        .filter(|account| matches!(account.source, AuthSource::Key))
+        .map(ProviderAccount::id_key)
+        .collect()
+}
+
 /// ProviderAccount 的非密钥参数预留位（region、base_url 等）。
 pub type AccountParams = BTreeMap<String, String>;
 
@@ -170,6 +181,30 @@ mod tests {
             Some(ProviderId::Account(ProviderKind::Codex, "work".into()))
         );
         assert_eq!(account.credential_key(), "codex@work#token");
+    }
+
+    #[test]
+    fn key_account_id_keys_only_keeps_key_source() {
+        let accounts = vec![
+            ProviderAccount {
+                id: "work".into(),
+                provider: "kimi".into(),
+                label: None,
+                source: AuthSource::Key,
+            },
+            ProviderAccount {
+                id: "home".into(),
+                provider: "codex".into(),
+                label: None,
+                source: AuthSource::ConfigDir {
+                    path: PathBuf::from("/tmp/codex-home"),
+                },
+            },
+        ];
+        let keys = key_account_id_keys(&accounts);
+        assert!(keys.contains("kimi@work"));
+        // ConfigDir 账号不需要托管 token,不应成为 credentials.json 的保留理由。
+        assert!(!keys.contains("codex@home"));
     }
 
     #[test]

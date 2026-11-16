@@ -174,7 +174,7 @@
 
 ## Persistence And External Storage
 
-`settings.json` 是用户偏好和 BananaTray 托管凭证的持久化入口。与之平级的 `credentials.json`（同目录、Unix `0600`、原子写入）专门承载 `AuthSource::Key` 账号实例的密钥，key 为 `{id_key}#token`；文件缺失或损坏按空存储处理，不阻断启动。账号实例的非密钥元数据（id / provider / label / source）存 `settings.json` 的 `provider.accounts`。
+`settings.json` 是用户偏好和 BananaTray 托管凭证的持久化入口。与之平级的 `credentials.json`（同目录、Unix `0600`、原子写入）专门承载 `AuthSource::Key` 账号实例的密钥，key 为 `{id_key}#token`；文件缺失或损坏按空存储处理，不阻断启动——损坏文件会备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，避免后续保存覆盖原始内容。启动时按 `provider.accounts` 修剪不再需要的密钥（已删除的账号、已改为 ConfigDir 来源的账号）。账号实例的非密钥元数据（id / provider / label / source）存 `settings.json` 的 `provider.accounts`。
 
 - macOS: `~/Library/Application Support/BananaTray/settings.json`
 - Linux: `$XDG_CONFIG_HOME/bananatray/settings.json`

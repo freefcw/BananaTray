@@ -65,13 +65,9 @@ impl AppState {
         session.account_credentials =
             crate::credentials_store::load(&crate::credentials_store::credentials_path());
         // 手改 settings.json 删了账号后，credentials.json 残留的密钥在启动时清掉。
-        let configured_keys: std::collections::BTreeSet<String> = session
-            .settings
-            .provider
-            .accounts
-            .iter()
-            .map(|account| account.id_key())
-            .collect();
+        // 只保留 Key 来源账号：ConfigDir 账号的凭据在目录内，托管 token 无需留存。
+        let configured_keys =
+            crate::models::key_account_id_keys(&session.settings.provider.accounts);
         if session.account_credentials.retain(&configured_keys) {
             let path = crate::credentials_store::credentials_path();
             if let Err(err) = crate::credentials_store::save(&path, &session.account_credentials) {
