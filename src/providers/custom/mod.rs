@@ -27,6 +27,8 @@ mod script_provider_lifecycle;
 mod url;
 mod validate;
 
+// 唯一使用方是 generator（cfg 门控）；lib-only 构建下不编译。
+#[cfg(any(feature = "app", test))]
 pub(crate) const NEWAPI_SOURCE_LABEL: &str = "newapi api";
 pub(crate) const SCRIPT_SOURCE_LABEL: &str = "script";
 pub(crate) const MERGED_SOURCE_LABEL: &str = "merged";
