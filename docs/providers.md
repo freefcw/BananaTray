@@ -85,13 +85,15 @@
 
 模型：`Provider（怎么拉数据） × Token 来源（怎么拿 token）`。一个内置 Provider 的默认条目是隐式本机登录态；`settings.provider.accounts[]` 里登记的每条 `ProviderAccount` 是独立的监控条目（卡片 / 历史 / 告警 / 通知都按实例走）。
 
+> **当前入口**：账号的增 / 删 / 改只能手改 `settings.json` 后重启应用（设置 UI 尚未提供账号管理）。手改删除账号后，启动时会自动修剪 `credentials.json` 中不再存在的账号密钥。
+
 - `ProviderId::Account(ProviderKind, slug)`：实例 id_key 为 `{kind}@{slug}`（如 `codex@work`）；slug 只允许 `[A-Za-z0-9._-]`，校验失败的条目在 `normalize_accounts` 加载时被丢弃。
 - `AuthSource`（持久化，在账号记录上）：`ConfigDir { path }` = 指定的 CLI 配置目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` / `GROK_HOME` 指向的目录），**BananaTray 只读，token 续期与写回归目录内 CLI 负责**；`Key` = BananaTray 托管密钥，值存 `credentials.json` 对应实例条目（`{id_key}#token`），不落 `settings.json`。
 - `ResolvedAuth`（运行时，挂在 `ProviderExecutionContext.auth`）：`LocalDefault`（默认探测链，行为与历史实现等价）/ `ConfigDir(path)` / `Token(value)` / `MissingToken`（声明了 Key 但存储缺失——**命名账号禁止回落本机探测链**，否则默认账号数据会混进别的账号）。provider 侧统一入口：`ctx.config_dir()` / `ctx.managed_token()` / `ctx.managed_token_or(local)` / `ctx.require_token(what)` / `ctx.is_missing_token()` / `ctx.is_local_default()`。
 - 每个 provider 用 `ProviderCapabilities::extra_auth_methods()` 声明它接受哪些非默认来源，未声明的配置在 `refresh_by_id` 被拒绝。
 - 已接线：`codex` / `claude` / `grok` 支持 `ConfigDir`（含 CLI 子进程环境注入）；`copilot` / `kimi` / `minimax` / `zcode` / `windsurf` 支持 `Key`（Devin Key 账号只走 seat API，本机 live/cache 属于当前桌面登录，不外借）。
 - 账号实例不带默认账号的 `settings_capability`（token 面板读写的是默认账号的 credential key），用户可见名是 `display_label()`：`{display_name} · {label|slug}`。
-- **身份守卫**：每个条目在首次成功刷新时把观测到的 `account_email` 绑定为身份基线；之后观测到不同身份视为"登录已切换"——该样本**不写历史、不触发配额告警**，并发送一次切换通知（持续切换不重复打扰），身份恢复后自动解除并恢复写入。拿不到远端身份信号的来源（纯密钥型）不参与守卫。守卫基线只在内存中维护，应用重启后按重启后的首次观测重新绑定。
+- **身份守卫**：每个条目在首次成功刷新时把观测到的 `account_email` 绑定为身份基线；之后观测到不同身份视为"登录已切换"——该样本**不写历史、不触发配额告警**，并发送一次切换通知（持续切换不重复打扰），身份恢复后自动解除并恢复写入。拿不到远端身份信号的来源（纯密钥型）不参与守卫。守卫基线只在内存中维护：重新登录回原绑定的账号会自动解除；要**接受新身份继续记录**（或 provider 侧邮箱表示变化造成误报）时，重启应用后按首次观测重新绑定是唯一重置手段。
 - 账号实例删除（`commit_deleted_provider`）会连带清掉 `credentials.json` 中对应实例的密钥并落盘；启动时也会按 `provider.accounts` 修剪 credentials.json 中已不存在的账号密钥（覆盖手改 settings.json 删除账号的路径）。
 
 ## Provider Capability

@@ -149,9 +149,14 @@ pub(super) fn commit_deleted_provider(
         .settings
         .provider
         .remove_provider_references(provider_id);
-    // 账号实例被删时连带清掉 credentials.json 里的托管密钥，不留孤儿。
-    if provider_id.is_account() && session.account_credentials.remove(&provider_id.id_key()) {
-        effects.push(SettingsEffect::PersistCredentials.into());
+    // 账号实例被删时连带清掉 credentials.json 里的托管密钥,不留孤儿。
+    if provider_id.is_account() {
+        if session.account_credentials.remove(&provider_id.id_key()) {
+            effects.push(SettingsEffect::PersistCredentials.into());
+        }
+        // 账号不走 YAML 注册表,ReloadProviders 收敛不了它;
+        // 必须显式同步 UpdateConfig,否则协调器会用过期 accounts 继续调度已删实例。
+        effects.push(RefreshEffect::SendRequest(build_config_sync_request(session)).into());
     }
     session.alert_engine.remove(provider_id);
     if session.settings_ui.selected_provider == *provider_id {
@@ -159,4 +164,74 @@ pub(super) fn commit_deleted_provider(
     }
     effects.push(SettingsEffect::PersistSettings.into());
     super::history::note_deleted_provider(session, provider_id, now_ms, effects);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::test_helpers::make_test_provider;
+    use crate::models::{AppSettings, AuthSource, ConnectionStatus, ProviderAccount, ProviderKind};
+
+    fn session_with_key_account() -> (AppSession, ProviderId) {
+        let mut settings = AppSettings::default();
+        settings.provider.accounts.push(ProviderAccount {
+            id: "work".to_string(),
+            provider: "kimi".to_string(),
+            label: None,
+            source: AuthSource::Key,
+        });
+        let providers = ProviderKind::all()
+            .iter()
+            .map(|k| make_test_provider(*k, ConnectionStatus::Disconnected))
+            .collect();
+        let mut session = AppSession::new(settings, providers);
+        session
+            .account_credentials
+            .set_token("kimi@work", "secret".to_string());
+        (
+            session,
+            ProviderId::Account(ProviderKind::Kimi, "work".to_string()),
+        )
+    }
+
+    #[test]
+    fn deleting_account_purges_credential_and_syncs_coordinator() {
+        let (mut session, id) = session_with_key_account();
+        let mut effects = Vec::new();
+
+        commit_deleted_provider(&mut session, &id, 0, &mut effects);
+
+        assert!(session.settings.provider.accounts.is_empty());
+        assert!(session.account_credentials.token_for("kimi@work").is_none());
+        assert!(effects.iter().any(|e| matches!(
+            e,
+            AppEffect::Common(crate::application::CommonEffect::Settings(
+                SettingsEffect::PersistCredentials
+            ))
+        )));
+        // 账号不走 YAML 注册表,必须显式 UpdateConfig 收敛协调器的 accounts 快照。
+        assert!(effects.iter().any(|e| matches!(
+            e,
+            AppEffect::Common(crate::application::CommonEffect::Refresh(
+                RefreshEffect::SendRequest(RefreshRequest::UpdateConfig { accounts, .. })
+            )) if accounts.is_empty()
+        )));
+    }
+
+    #[test]
+    fn deleting_builtin_does_not_touch_credentials_or_coordinator() {
+        let (mut session, _) = session_with_key_account();
+        let builtin = ProviderId::BuiltIn(ProviderKind::Kimi);
+        let mut effects = Vec::new();
+
+        commit_deleted_provider(&mut session, &builtin, 0, &mut effects);
+
+        assert!(session.account_credentials.token_for("kimi@work").is_some());
+        assert!(!effects.iter().any(|e| matches!(
+            e,
+            AppEffect::Common(crate::application::CommonEffect::Refresh(
+                RefreshEffect::SendRequest(RefreshRequest::UpdateConfig { .. })
+            ))
+        )));
+    }
 }
