@@ -321,7 +321,7 @@ pub fn backup_corrupt_file() -> Option<PathBuf> {
     backup_corrupt_file_at(&config_path())
 }
 
-fn backup_corrupt_file_at(path: &Path) -> Option<PathBuf> {
+pub(crate) fn backup_corrupt_file_at(path: &Path) -> Option<PathBuf> {
     if !path.exists() {
         return None;
     }

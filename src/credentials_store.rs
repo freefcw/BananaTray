@@ -89,6 +89,8 @@ pub fn credentials_path() -> PathBuf {
 
 /// 加载 credentials.json；文件缺失或损坏时返回空 store
 /// （损坏不打断启动——最坏后果是 Key 账号报"密钥缺失"，而非全部设置回退）。
+/// 损坏文件会被备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，
+/// 防止后续保存把空存储覆盖到原始内容上。
 pub fn load(path: &Path) -> CredentialsStore {
     let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
@@ -97,10 +99,17 @@ pub fn load(path: &Path) -> CredentialsStore {
     match serde_json::from_str::<CredentialsStore>(&content) {
         Ok(store) => store.normalized(),
         Err(err) => {
+            // 与 settings.json 同一语义：备份损坏现场供人工恢复，
+            // 避免后续 PersistCredentials 把空存储写回、彻底覆盖原始密钥。
+            let backup = crate::settings_store::backup_corrupt_file_at(path);
             log::warn!(
                 target: "settings",
-                "credentials.json 解析失败，按空存储处理: {}",
-                err
+                "credentials.json 解析失败，按空存储处理: {} (备份: {})",
+                err,
+                backup
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "失败".to_string())
             );
             CredentialsStore::default()
         }
@@ -149,6 +158,14 @@ mod tests {
         let path = dir.path().join("credentials.json");
         std::fs::write(&path, "{ not json").unwrap();
         assert!(load(&path).tokens().is_empty());
+        // 损坏现场被备份移出加载路径,而不是留在原地被后续保存覆盖。
+        assert!(!path.exists());
+        let backup = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .find(|name| name.starts_with("credentials.json.corrupt-"));
+        assert!(backup.is_some(), "expected corrupt backup file");
     }
 
     #[test]
