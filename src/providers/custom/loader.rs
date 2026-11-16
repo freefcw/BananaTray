@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use super::legacy_migrate::migrate_text;
 use super::provider::CustomProvider;
 use super::schema::CustomProviderDef;
+// 唯一使用点在 parse_provider_def（cfg 门控）；lib-only 构建下不引入。
+#[cfg(any(feature = "app", test))]
 use super::validate::validate;
 
 /// 自定义 Provider YAML 文件的搜索目录
