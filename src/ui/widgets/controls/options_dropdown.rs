@@ -11,14 +11,16 @@ const STANDARD_WIDTH: f32 = 168.0;
 const COMPACT_WIDTH: f32 = 120.0;
 const COMPACT_HEIGHT: f32 = 24.0;
 
-pub(crate) struct HistoryRetentionMenu {
+/// 通用选项下拉的开合配置：历史保留时长、配额卡样式等单选菜单共用。
+pub(crate) struct OptionsMenu {
     pub open: bool,
     pub compact: bool,
 }
 
-pub(crate) fn render_history_retention_dropdown<T, Toggle, Select>(
+/// 单选下拉：触发按钮 + 浮层选项列表，当前值带 `✓` 高亮。
+pub(crate) fn render_options_dropdown<T, Toggle, Select>(
     label: String,
-    menu: HistoryRetentionMenu,
+    menu: OptionsMenu,
     options: Vec<(String, T)>,
     current: &T,
     theme: &Theme,
@@ -30,7 +32,7 @@ where
     Toggle: Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     Select: Fn(T, &mut Window, &mut App) + Clone + 'static,
 {
-    let HistoryRetentionMenu { open, compact } = menu;
+    let OptionsMenu { open, compact } = menu;
     let width = if compact {
         COMPACT_WIDTH
     } else {

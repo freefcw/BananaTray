@@ -30,7 +30,8 @@ pub(crate) fn render_dropdown_trigger(
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .whitespace_nowrap();
+            .whitespace_nowrap()
+            .text_ellipsis();
     }
 
     div()
@@ -111,7 +112,8 @@ pub(crate) fn render_dropdown_row(
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .whitespace_nowrap();
+            .whitespace_nowrap()
+            .text_ellipsis();
     }
 
     if is_active {

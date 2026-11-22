@@ -8,8 +8,8 @@ use crate::models::{AppSettings, RETENTION_PRESETS};
 use crate::runtime;
 use crate::theme::Theme;
 use crate::ui::widgets::{
-    render_action_button, render_history_retention_dropdown, render_hotkey_field_inline,
-    ButtonSize, ButtonVariant, HistoryRetentionMenu,
+    render_action_button, render_hotkey_field_inline, render_options_dropdown, ButtonSize,
+    ButtonVariant, OptionsMenu,
 };
 use fc_ui::components::hotkey_input::HotkeyValue;
 use gpui::{
@@ -326,9 +326,9 @@ fn render_global_history_retention(
             )
         })
         .collect();
-    render_history_retention_dropdown(
+    render_options_dropdown(
         t!("settings.history_retention.days", n = days).to_string(),
-        HistoryRetentionMenu {
+        OptionsMenu {
             open,
             compact: false,
         },

@@ -9,8 +9,7 @@ use crate::theme::Theme;
 use crate::ui::settings_window::providers::shared;
 use crate::ui::widgets::{
     history_line_color, render_detail_section_title, render_history_line_chart,
-    render_history_retention_dropdown, render_segmented_control, render_svg_icon,
-    HistoryRetentionMenu, SegmentedSize,
+    render_options_dropdown, render_segmented_control, render_svg_icon, OptionsMenu, SegmentedSize,
 };
 use gpui::{div, px, relative, App, Div, InteractiveElement, ParentElement, Styled, Window};
 use rust_i18n::t;
@@ -288,9 +287,9 @@ fn render_retention_controls(
         );
     }
 
-    row.child(render_history_retention_dropdown(
+    row.child(render_options_dropdown(
         label,
-        HistoryRetentionMenu {
+        OptionsMenu {
             open: history.dropdown_open,
             compact: true,
         },

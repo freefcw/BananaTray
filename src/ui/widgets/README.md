@@ -30,7 +30,7 @@ widgets/
 | `stepper.rs` | `render_stepper()` + `StepperOptions` | 紧凑步进器 `[−] value [+]`，边界自动禁用按钮；数值格式与步长策略由调用方决定；按钮带 `stepper-decrement` / `stepper-increment` debug_selector 供 GPUI mock 测试定位（非 test-support 构建为 no-op） |
 | `cadence_dropdown.rs` | `render_cadence_trigger()` | 刷新频率下拉菜单触发器 |
 | `dropdown.rs` | `render_dropdown_trigger()` / `render_dropdown_panel()` / `render_dropdown_row()` | 下拉触发器 / 浮层面板 / 选项行共享构件 |
-| `history_retention_dropdown.rs` | `render_history_retention_dropdown()` + `HistoryRetentionMenu` | 历史保留时长下拉（全局 / 单 Provider 两种粒度共用） |
+| `options_dropdown.rs` | `render_options_dropdown()` + `OptionsMenu` | 通用单选下拉（触发按钮 + `✓` 选项浮层）：历史保留时长（全局 / 单 Provider）、Provider 配额卡样式覆盖共用 |
 | `hotkey_field.rs` | `render_hotkey_field_inline()` | 紧凑内联热键录入 chip，包裹 fc-ui HotkeyInputState |
 
 ## display/ — 数据展示
