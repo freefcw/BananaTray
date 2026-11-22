@@ -140,7 +140,7 @@ pub struct DisplaySettings {
     /// 额度显示模式：剩余 or 已用
     #[serde(default)]
     pub quota_display_mode: QuotaDisplayMode,
-    /// 配额卡画法：线条（进度条，折线在下方）或圆圈（数字在环内，折线在右侧）。
+    /// 配额卡样式（线条 / 圆圈 / 迷你小卡 / 双行 / 宽松 / 紧凑）。
     #[serde(default)]
     pub quota_card_style: QuotaCardStyle,
     /// 配额卡内嵌折线的时间范围：近 24 小时或配额自己的当前周期。
@@ -541,7 +541,10 @@ impl Default for TrayIconStyle {
 /// 配额卡片的画法。
 ///
 /// 线条是现在的大数字加进度条，历史折线画在卡片底部。圆圈把数字放进圆环，
-/// 同一张卡的右侧画历史折线，窗口不再为折线加高。
+/// 同一张卡的右侧画历史折线，窗口不再为折线加高。其余四种都不内嵌折线：
+/// 迷你卡给每条配额一张半高卡；双行 / 宽松 / 紧凑把全部配额合进一张卡，
+/// 行密度从宽到窄依次是双行（两行一组、全宽进度条）、宽松（单行、状态点、
+/// 中号进度条）、紧凑（单行、小进度条）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum QuotaCardStyle {
     /// 大数字、进度条，历史折线在卡片底部。
@@ -549,6 +552,14 @@ pub enum QuotaCardStyle {
     Bar,
     /// 圆环里放数字，历史折线在右侧。
     Ring,
+    /// 每条配额一张半高小卡：label + 详情一行，全宽进度条 + 数值一行。
+    Mini,
+    /// 全部配额合进一张卡，每条配额两行：label + 详情，全宽进度条 + 数值。
+    TwoLine,
+    /// 全部配额合进一张卡，每条配额一行：状态点 + label + 详情 + 数值 + 中号进度条。
+    Cozy,
+    /// 全部配额合进一张卡，每条配额一行：label + 详情 + 数值 + 小进度条。
+    Compact,
 }
 
 /// 顶部导航栏 Tab 的展示风格。

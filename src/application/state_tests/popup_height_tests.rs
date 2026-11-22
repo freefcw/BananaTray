@@ -28,7 +28,12 @@ fn popup_height_empty_quotas_with_dashboard() {
     let settings = AppSettings::default();
 
     let h = compute_popup_height(&nav, &store, &settings);
-    let expected = crate::models::compute_popup_height_detailed(1, true, false);
+    let expected = crate::models::compute_popup_height_detailed(
+        1,
+        true,
+        false,
+        crate::models::QuotaCardStyle::Bar,
+    );
     assert_eq!(h, expected);
 }
 
@@ -78,7 +83,12 @@ fn popup_height_uses_last_provider_on_overview_tab() {
     let settings = AppSettings::default();
 
     let h = compute_popup_height(&nav, &store, &settings);
-    let expected = crate::models::compute_popup_height_detailed(1, true, false);
+    let expected = crate::models::compute_popup_height_detailed(
+        1,
+        true,
+        false,
+        crate::models::QuotaCardStyle::Bar,
+    );
     assert_eq!(h, expected);
 }
 
@@ -95,7 +105,12 @@ fn popup_height_with_visible_quotas() {
     let settings = AppSettings::default();
 
     let h = compute_popup_height(&nav, &store, &settings);
-    let expected = crate::models::compute_popup_height_detailed(2, true, false);
+    let expected = crate::models::compute_popup_height_detailed(
+        2,
+        true,
+        false,
+        crate::models::QuotaCardStyle::Bar,
+    );
     assert_eq!(h, expected);
 }
 
@@ -119,7 +134,12 @@ fn popup_height_all_quotas_hidden_shows_one_card() {
 
     let h = compute_popup_height(&nav, &store, &settings);
     // 全部隐藏时至少预留 1 个卡片高度，dashboard 仍可见
-    let expected = crate::models::compute_popup_height_detailed(1, true, false);
+    let expected = crate::models::compute_popup_height_detailed(
+        1,
+        true,
+        false,
+        crate::models::QuotaCardStyle::Bar,
+    );
     assert_eq!(h, expected);
 }
 
@@ -135,7 +155,12 @@ fn popup_height_account_info_hides_dashboard_row() {
 
     let h = compute_popup_height(&nav, &store, &settings);
     // account_info 可见时 dashboard_row 被互斥隐藏
-    let expected = crate::models::compute_popup_height_detailed(1, false, true);
+    let expected = crate::models::compute_popup_height_detailed(
+        1,
+        false,
+        true,
+        crate::models::QuotaCardStyle::Bar,
+    );
     assert_eq!(h, expected);
 }
 
@@ -333,7 +358,12 @@ fn popup_height_grows_only_for_embedded_history_lines() {
         .toggle_quota_visibility(&pid(ProviderKind::Claude), "session".to_string());
     assert_eq!(
         session.popup_height(),
-        crate::models::compute_popup_height_detailed(1, true, false)
+        crate::models::compute_popup_height_detailed(
+            1,
+            true,
+            false,
+            crate::models::QuotaCardStyle::Bar
+        )
     );
 
     session
@@ -422,4 +452,150 @@ fn popup_height_expanded_chart_grows_by_replaced_block() {
     assert_eq!(ring_collapsed, collapsed - PopupLayout::CARD_HISTORY_EXTRA);
     session.toggle_history_chart_expanded(&id, "session");
     assert_eq!(session.popup_height(), ring_collapsed + 49.0);
+}
+
+/// 紧凑样式不内嵌折线：历史就绪 / 点开标记都不改变窗口高度，高度按一张合并卡计算。
+#[test]
+fn popup_height_compact_style_ignores_history() {
+    use crate::models::QuotaCardStyle;
+
+    let mut store = make_store(&[ProviderKind::Claude]);
+    store.providers[0].quotas = vec![
+        QuotaInfo::new("Session", 50.0, 100.0),
+        QuotaInfo::new("Weekly", 20.0, 100.0),
+    ];
+    let mut session = AppSession::new(make_settings(&[ProviderKind::Claude]), store.providers);
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+    session.settings.display.quota_card_style = QuotaCardStyle::Compact;
+
+    let id = pid(ProviderKind::Claude);
+    let expected =
+        crate::models::compute_popup_height_detailed(2, true, false, QuotaCardStyle::Compact);
+    assert_eq!(session.popup_height(), expected);
+
+    // 折线就绪也不加高：紧凑卡不渲染内嵌折线。
+    session.popup_history_ui.load = HistoryLoadState::Ready {
+        provider_id: id.clone(),
+        request_id: 1,
+        ready: ready_charts(vec![line_series("session", 3)]),
+    };
+    assert_eq!(session.popup_height(), expected);
+
+    // 点开放大标记同样不影响高度。
+    session.toggle_history_chart_expanded(&id, "session");
+    assert_eq!(session.popup_height(), expected);
+}
+
+/// 紧凑样式下空态页（全部配额被隐藏）渲染的是 ~100px 空态卡，
+/// 高度仍按一张大卡位预留，不会被压成 44px 单行紧凑卡。
+#[test]
+fn popup_height_compact_empty_state_uses_card_slot() {
+    use crate::models::QuotaCardStyle;
+
+    let mut store = make_store(&[ProviderKind::Claude]);
+    store.providers[0].quotas = vec![QuotaInfo::with_details(
+        "Session",
+        50.0,
+        100.0,
+        QuotaType::Session,
+        None,
+    )];
+    let mut settings = make_settings(&[ProviderKind::Claude]);
+    settings.display.quota_card_style = QuotaCardStyle::Compact;
+    settings
+        .provider
+        .toggle_quota_visibility(&pid(ProviderKind::Claude), "session".to_string());
+    let mut session = AppSession::new(settings, store.providers);
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+
+    let expected =
+        crate::models::compute_popup_height_detailed(0, true, false, QuotaCardStyle::Compact);
+    assert_eq!(session.popup_height(), expected);
+    assert!(expected >= PopupLayout::FIXED_HEIGHT + PopupLayout::CARD_HEIGHT);
+}
+
+/// 紧凑样式 + 刷新中：渲染的是 ~147px spinner 卡而非紧凑行卡，
+/// 高度按大卡位预留（Bar/Ring 保持按配额数预留的既有语义）。
+#[test]
+fn popup_height_compact_refreshing_reserves_card_slot() {
+    use crate::models::QuotaCardStyle;
+
+    let mut store = make_store(&[ProviderKind::Claude]);
+    store.providers[0].quotas = vec![
+        QuotaInfo::new("Session", 50.0, 100.0),
+        QuotaInfo::new("Weekly", 20.0, 100.0),
+    ];
+    store.providers[0].connection = crate::models::ConnectionStatus::Refreshing;
+    let mut settings = make_settings(&[ProviderKind::Claude]);
+    settings.display.quota_card_style = QuotaCardStyle::Compact;
+    let mut session = AppSession::new(settings, store.providers);
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+
+    let expected =
+        crate::models::compute_popup_height_detailed(0, true, false, QuotaCardStyle::Compact);
+    assert_eq!(session.popup_height(), expected);
+    assert!(expected >= PopupLayout::FIXED_HEIGHT + PopupLayout::CARD_HEIGHT);
+}
+
+/// 当合并卡 / 迷你卡在非刷新态已达到或超过 `CARD_HEIGHT` 时，刷新中保持原有高度，
+/// 不在刷新瞬间先缩回 `129px` 再弹回。
+#[test]
+fn popup_height_refreshing_does_not_shrink_tall_compact_or_mini_layouts() {
+    use crate::models::QuotaCardStyle;
+
+    for (style, count) in [
+        (QuotaCardStyle::Compact, 5usize),
+        (QuotaCardStyle::Cozy, 3usize),
+        (QuotaCardStyle::TwoLine, 3usize),
+        (QuotaCardStyle::Mini, 3usize),
+    ] {
+        let mut store = make_store(&[ProviderKind::Claude]);
+        store.providers[0].quotas = (0..count)
+            .map(|i| QuotaInfo::new(format!("Q{i}"), 50.0, 100.0))
+            .collect();
+        let mut settings = make_settings(&[ProviderKind::Claude]);
+        settings.display.quota_card_style = style;
+        let mut session = AppSession::new(settings, store.providers);
+        session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+
+        let steady = session.popup_height();
+        session.provider_store.providers[0].connection =
+            crate::models::ConnectionStatus::Refreshing;
+        assert_eq!(
+            session.popup_height(),
+            steady,
+            "{style:?} ({count} quotas) 刷新时不应缩窗"
+        );
+    }
+
+    // 反例：Mini 仅 2 张小卡 (120px < 129px)，spinner 装不下，仍按大卡位预留。
+    let mut store = make_store(&[ProviderKind::Claude]);
+    store.providers[0].quotas = vec![
+        QuotaInfo::new("Q0", 50.0, 100.0),
+        QuotaInfo::new("Q1", 50.0, 100.0),
+    ];
+    store.providers[0].connection = crate::models::ConnectionStatus::Refreshing;
+    let mut settings = make_settings(&[ProviderKind::Claude]);
+    settings.display.quota_card_style = QuotaCardStyle::Mini;
+    let mut session = AppSession::new(settings, store.providers);
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+    let expected =
+        crate::models::compute_popup_height_detailed(0, true, false, QuotaCardStyle::Mini);
+    assert_eq!(session.popup_height(), expected);
+}
+
+/// 仅剩的 Provider 被禁用后 `active_tab` 仍停留其详情页，渲染启用引导卡而非配额卡，
+/// 窗口高度应按 `MIN_HEIGHT` 兜底，不能被紧凑样式压扁到 `MIN_COMPACT_HEIGHT`。
+#[test]
+fn popup_height_disabled_provider_with_compact_style_keeps_min_height() {
+    use crate::models::QuotaCardStyle;
+
+    let mut store = make_store(&[ProviderKind::Claude]);
+    store.providers[0].quotas = vec![QuotaInfo::new("Session", 50.0, 100.0)];
+    let mut settings = AppSettings::default();
+    settings.display.quota_card_style = QuotaCardStyle::Compact;
+    let mut session = AppSession::new(settings, store.providers);
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+
+    assert_eq!(session.popup_height(), PopupLayout::MIN_HEIGHT);
 }

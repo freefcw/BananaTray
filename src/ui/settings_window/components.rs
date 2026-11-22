@@ -194,6 +194,21 @@ pub(super) fn render_toggle_setting(
     })
 }
 
+/// 「额度样式」六档的展示名：全局设置分段控件与 provider 覆盖下拉共用。
+pub(in crate::ui::settings_window) fn quota_card_style_label(
+    style: crate::models::QuotaCardStyle,
+) -> String {
+    use crate::models::QuotaCardStyle as S;
+    match style {
+        S::Bar => rust_i18n::t!("settings.quota_card_style.bar").to_string(),
+        S::Ring => rust_i18n::t!("settings.quota_card_style.ring").to_string(),
+        S::Mini => rust_i18n::t!("settings.quota_card_style.mini").to_string(),
+        S::TwoLine => rust_i18n::t!("settings.quota_card_style.two_line").to_string(),
+        S::Cozy => rust_i18n::t!("settings.quota_card_style.cozy").to_string(),
+        S::Compact => rust_i18n::t!("settings.quota_card_style.compact").to_string(),
+    }
+}
+
 /// 统一分段选择器行：左侧标题 + 描述，右侧 Inline SegmentedControl
 pub(super) fn render_segmented_row<T, F>(
     title: &str,
@@ -213,4 +228,65 @@ where
         theme,
         render_segmented_control(&options, current, SegmentedSize::Inline, theme, on_select),
     )
+}
+
+/// 垂直堆叠的分段选择器行：上方标题 + 描述，下方紧凑分段控件。
+/// 用于选项较多的设置项，在最小窗口宽度下也不会挤压标题列或裁切选项。
+pub(super) fn render_stacked_segmented_row<T, F>(
+    title: &str,
+    description: &str,
+    options: Vec<(String, T)>,
+    current: &T,
+    theme: &Theme,
+    on_select: F,
+) -> Div
+where
+    T: PartialEq + Clone + 'static,
+    F: Fn(T, &mut Window, &mut App) + Clone + 'static,
+{
+    let mut header = div()
+        .debug_selector(|| "stacked-segmented-header".to_string())
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(ROW_TITLE_SIZE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.text.primary)
+                .child(title.to_string()),
+        );
+    if !description.is_empty() {
+        header = header.child(
+            div()
+                .text_size(px(ROW_DESC_SIZE))
+                .line_height(relative(1.35))
+                .text_color(theme.text.muted)
+                .child(description.to_string()),
+        );
+    }
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(10.0))
+        .px(px(ROW_PADDING_X))
+        .py(px(ROW_PADDING_Y))
+        .child(header)
+        .child(
+            div()
+                .debug_selector(|| "stacked-segmented-control".to_string())
+                .flex()
+                .w_full()
+                .child(render_segmented_control(
+                    &options,
+                    current,
+                    SegmentedSize::CompactInline,
+                    theme,
+                    on_select,
+                )),
+        )
 }

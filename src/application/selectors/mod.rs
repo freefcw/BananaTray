@@ -314,6 +314,7 @@ pub struct SettingsProviderDetailViewState {
     pub settings_capability: SettingsCapability,
     pub token_input: TokenInputDisplayState,
     pub quota_display_mode: QuotaDisplayMode,
+    /// 该 Provider 生效的配额卡样式。
     pub quota_card_style: QuotaCardStyle,
     pub quota_usage_step_pct: Option<u8>,
     pub global_quota_usage_step_pct: u8,

@@ -7,7 +7,7 @@
 - `mod.rs` owns the scroll container and routes between the two sub-tabs (`ProviderDetailTab::Settings` vs `ProviderDetailTab::UsageHistory`) for monitorable providers. The scroll element id is keyed by sub-tab so GPUI does not reuse the previous tab's `scroll_offset`.
 - `header.rs` renders provider identity (with the inline status/source/updated summary from `info.rs`), remove-from-sidebar, refresh, and enable actions (with the primary enable toggle on the far right), plus the `[ 配置 | 用量与历史 ]` sub-tab bar when `can_refresh` is true.
 - `info.rs` renders the compact single-line status summary below the provider title (a status-colored dot + source + updated/error status, or disabled state).
-- `usage.rs` renders quota usage and provider error/empty states in the `UsageHistory` sub-tab（空态/失败走共享 detail card）。
+- `usage.rs` renders quota usage and provider error/empty states in the `UsageHistory` sub-tab（按 `effective_quota_card_style` 跟随弹窗展示：线条 / 圆圈 / 迷你小卡 / 双行 / 宽松 / 紧凑；`quotas` 为空仅有 `resets` 时跳过配额卡片，空态/失败走共享 detail card）。
 - `history.rs` renders the quota history card in the `UsageHistory` sub-tab (range/interval toolbar, stacked single-unit or merged multi-series step charts with colored dot legends, and a footer combining notes with the clear-history ghost button).
 - `quota_visibility.rs` renders per-quota tray visibility toggles plus the overview
   primary-quota star and `Primary` badge (≥2 visible quotas only; toggling dispatches

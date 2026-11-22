@@ -16,6 +16,8 @@ type DivStyleFn = Box<dyn Fn(Div) -> Div>;
 pub(crate) enum SegmentedSize {
     /// 行内自适应宽度（用于水平行布局，如 Display Tab 的 Theme/Language 选择器）
     Inline,
+    /// 多档堆叠行用的紧凑分段控件：收紧左右内边距并允许窄宽换行，避免 6 档挤出容器
+    CompactInline,
     /// History 范围（provider 明细页 24h/7d/30d）：无外边框、紧凑 pill 组
     HistoryRange,
 }
@@ -58,6 +60,19 @@ fn inline_pill(d: Div) -> Div {
         .flex()
         .items_center()
         .justify_center()
+        .whitespace_nowrap()
+}
+
+fn compact_inline_container(d: Div) -> Div {
+    d.flex_wrap().max_w_full()
+}
+fn compact_inline_pill(d: Div) -> Div {
+    d.px(px(10.0))
+        .py(px(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .whitespace_nowrap()
 }
 
 fn history_container(d: Div) -> Div {
@@ -73,6 +88,15 @@ fn style_for(size: SegmentedSize) -> SegmentedStyle {
             text_size: 12.0,
             container: Box::new(inline_container),
             pill: Box::new(inline_pill),
+            bordered: true,
+            pill_radius: 7.0,
+            active_text: element_active,
+            inactive_text: element_secondary,
+        },
+        SegmentedSize::CompactInline => SegmentedStyle {
+            text_size: 12.0,
+            container: Box::new(compact_inline_container),
+            pill: Box::new(compact_inline_pill),
             bordered: true,
             pill_radius: 7.0,
             active_text: element_active,
@@ -128,12 +152,13 @@ where
         }
     };
 
-    for (label, value) in options {
+    for (index, (label, value)) in options.iter().enumerate() {
         let is_active = current == value;
         let value_clone = value.clone();
         let on_select_clone = on_select.clone();
 
         let pill = (style.pill)(div())
+            .debug_selector(move || format!("segmented-pill-{index}"))
             .rounded(px(style.pill_radius))
             .bg(if is_active {
                 theme.nav.pill_active_bg

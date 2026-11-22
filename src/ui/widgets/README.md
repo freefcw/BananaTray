@@ -26,7 +26,7 @@ widgets/
 |------|------|------|
 | `action_button.rs` | `render_action_button()` | 主操作按钮，`ButtonVariant`（Primary/Danger/Outlined/Subtle）× `ButtonSize`（Compact/Panel/FullWidth/Pill） |
 | `icon_button.rs` | `render_icon_tooltip_button()` | 图标按钮 + 悬浮 tooltip |
-| `segmented_control.rs` | `render_segmented_control()` | 分段控件（类 iOS UISegmentedControl），`SegmentedSize`（Inline/HistoryRange）决定尺寸、边框与选中配色 |
+| `segmented_control.rs` | `render_segmented_control()` | 分段控件（类 iOS UISegmentedControl），`SegmentedSize`（Inline/CompactInline/HistoryRange）决定尺寸、换行行为、边框与选中配色 |
 | `stepper.rs` | `render_stepper()` + `StepperOptions` | 紧凑步进器 `[−] value [+]`，边界自动禁用按钮；数值格式与步长策略由调用方决定；按钮带 `stepper-decrement` / `stepper-increment` debug_selector 供 GPUI mock 测试定位（非 test-support 构建为 no-op） |
 | `cadence_dropdown.rs` | `render_cadence_trigger()` | 刷新频率下拉菜单触发器 |
 | `dropdown.rs` | `render_dropdown_trigger()` / `render_dropdown_panel()` / `render_dropdown_row()` | 下拉触发器 / 浮层面板 / 选项行共享构件 |
@@ -39,6 +39,7 @@ widgets/
 |------|------|------|
 | `quota_bar.rs` | `render_quota_card()` | 额度卡片。线条样式是大数字、进度条，可选在底部内嵌历史折线；`QuotaCardHistory.on_toggle` 有值时折线可点开放大 / 收起（每张卡独立，进程内记忆）。放大后折线变成一张卡的高度，大数字、进度条、详情都保留。圆圈样式平时把数字放进圆环，折线在右侧；点开后圆环那一行换成整行宽、一张卡高的折线 |
 | `quota_ring.rs` | （`render_quota_card` 的圆圈分支） | 顶栏沿用圆点、标题和状态。环内只放数字。有历史时右侧是折线，重置详情合并到顶栏标题旁（无详情时回退显示模式标签）；点开后圆环那一行换成整行宽、一张卡高的折线。没有历史时详情在圆环右侧。纯余额无上限项使用虚线圆环与百分比实心弧区分 |
+| `quota_compact.rs` | `render_compact_quota_card()` / `render_cozy_quota_card()` / `render_twoline_quota_card()` / `render_mini_quota_card()` | 省空间样式族：紧凑每行 `label + 详情 + 数值 + 小进度条`；宽松每行加状态点、行距与中号进度条放宽；双行每条配额两行（label + 详情 / 全宽进度条 + 数值）；迷你卡逐条渲染半高小卡，都不内嵌历史折线。纯余额/无上限项画分段虚线轨道。剩余/已用模式与详情卡共用同一组格式化函数；行高、间距、边框与 `PopupLayout` 各 `*_card_height` 共用常量，`quota_card_ui_tests` 实测校验 |
 | `quota_card_ui_tests.rs` | （测试） | opt-in GPUI mock-window 测试（`just test-popup-ui`），实测卡片放大前后高度差与 `PopupLayout` 模型一致 |
 | `reset_card.rs` | `render_rate_limit_resets()` | 紧凑可兑换限流重置卡。标题栏左侧展示「可兑换重置 · 数量」、右侧标注「到期」列头；每条明细的到期时刻（当年省略年份为 `M/D HH:MM`，与折线图横轴斜杠格式一致）和剩余天数分列右对齐，时间色比额度状态色更沉；悬浮提示补充获取时间与完整到期时间 |
 | `history_chart.rs` | `render_history_line_chart()` / `render_history_line_chart_with_options()` | 归一化折线，签名接收整张 `HistoryChartView`（图 id 用 `quota_key`）。`chart.period` 有值时是「本周期」图：多画 50% 中线刻度、现在位置的竖点线、从满到空的中性色理想配速虚线（不画伪采样圆点），线下不铺填充。配额卡内嵌时通过 `HistoryChartOptions` 注入注意/偏低状态的主折线色与圆环右侧持平序列的纵轴数值去重。两个采样之间保持上一个值，用量相同的采样并成一段平线，数值变化时再跳，台阶带圆角，线下有一层淡填充（持平序列压淡填充，断档桥接下方铺半透明过渡填充避免被切成孤立色块）。平时不画采样点；指针悬停在折线区域里显示虚线指示线并吸到最近真实采样 |

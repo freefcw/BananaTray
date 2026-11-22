@@ -88,6 +88,68 @@ impl PopupLayout {
     /// 卡片之间的间距: h(8.0) spacer
     pub const CARD_SPACER: f32 = 8.0;
 
+    // ── 紧凑样式（单卡多行）──
+
+    /// 紧凑样式单行高度：h(22)，行内容（11/12px 文字、5px 进度条）居中。
+    pub const COMPACT_ROW_HEIGHT: f32 = 22.0;
+    /// 紧凑样式行间 gap。
+    pub const COMPACT_ROW_GAP: f32 = 4.0;
+    /// 紧凑卡上下内边距：py(10)×2。
+    pub const COMPACT_CARD_PAD_Y: f32 = 20.0;
+    /// 紧凑卡 1px 边框上下合计。
+    pub const COMPACT_CARD_BORDER: f32 = 2.0;
+    /// 紧凑行右侧小进度条宽度（略窄于 Overview 的 72px，给标签留位）。
+    pub const COMPACT_BAR_W: f32 = 64.0;
+    /// 紧凑行小进度条高度。
+    pub const COMPACT_BAR_H: f32 = 5.0;
+
+    // ── 宽松样式（单卡单行，比紧凑宽一档）──
+
+    /// 宽松样式单行高度：h(30)，12.5px 文字、6px 进度条居中。
+    pub const COZY_ROW_HEIGHT: f32 = 30.0;
+    /// 宽松样式行间 gap。
+    pub const COZY_ROW_GAP: f32 = 8.0;
+    /// 宽松卡上下内边距：py(12)×2。
+    pub const COZY_CARD_PAD_Y: f32 = 24.0;
+    /// 宽松卡 1px 边框上下合计。
+    pub const COZY_CARD_BORDER: f32 = 2.0;
+    /// 宽松行右侧进度条宽度。
+    pub const COZY_BAR_W: f32 = 96.0;
+    /// 宽松行进度条高度。
+    pub const COZY_BAR_H: f32 = 6.0;
+    /// 宽松行行首状态点直径。
+    pub const COZY_DOT_SIZE: f32 = 6.0;
+
+    // ── 双行样式（单卡两行一组，全宽进度条）──
+
+    /// 双行样式每组两行的高度：label 行(18) + 行内间距(4) + 进度条行(16)。
+    pub const TWOLINE_GROUP_HEIGHT: f32 = 38.0;
+    /// 双行样式组间 gap。
+    pub const TWOLINE_GROUP_GAP: f32 = 10.0;
+    /// 双行卡上下内边距：py(12)×2。
+    pub const TWOLINE_CARD_PAD_Y: f32 = 24.0;
+    /// 双行卡 1px 边框上下合计。
+    pub const TWOLINE_CARD_BORDER: f32 = 2.0;
+    /// 双行组第一行高度：状态点 + label + 详情。
+    pub const TWOLINE_LINE1_HEIGHT: f32 = 18.0;
+    /// 双行组第二行高度：全宽进度条 + 数值。
+    pub const TWOLINE_LINE2_HEIGHT: f32 = 16.0;
+    /// 双行组两行之间的间距。
+    pub const TWOLINE_INNER_GAP: f32 = 4.0;
+    /// 双行行首状态点直径。
+    pub const TWOLINE_DOT_SIZE: f32 = 6.0;
+    /// 双行 / 迷你卡共用：第二行全宽进度条高度。
+    pub const MERGED_BAR_H: f32 = 6.0;
+
+    // ── 迷你卡样式（每配额一张半高小卡）──
+
+    /// 迷你卡高度：py(8)×2 + 双行内容(38) + border(2)。
+    pub const MINI_CARD_HEIGHT: f32 = 56.0;
+    /// 迷你卡上下内边距：py(8)×2。
+    pub const MINI_CARD_PAD_Y: f32 = 16.0;
+    /// 迷你卡 1px 边框上下合计。
+    pub const MINI_CARD_BORDER: f32 = 2.0;
+
     /// 限流重置卡上内边距。
     pub const RESET_CARD_PAD_TOP: f32 = 12.0;
     /// 限流重置卡下内边距，与上内边距对称。
@@ -147,8 +209,87 @@ impl PopupLayout {
     /// 展开态卡片基础高度（不含配额行）: py(8)×2 + header(24) + gap(6) + border(2)
     pub const OVERVIEW_EXPANDED_BASE_HEIGHT: f32 = 48.0;
 
+    /// 紧凑样式一张卡的高度：底框 + n 行 + (n-1) 行距。
+    ///
+    /// 全部配额合进一张卡，行数即可见配额数；n=0 按 1 行算（空状态占位）。
+    pub const fn compact_card_height(quota_rows: usize) -> f32 {
+        let rows = if quota_rows == 0 { 1 } else { quota_rows } as f32;
+        Self::COMPACT_CARD_PAD_Y
+            + rows * Self::COMPACT_ROW_HEIGHT
+            + (rows - 1.0) * Self::COMPACT_ROW_GAP
+            + Self::COMPACT_CARD_BORDER
+    }
+
+    /// 宽松样式一张卡的高度：底框 + n 行 + (n-1) 行距。
+    pub const fn cozy_card_height(quota_rows: usize) -> f32 {
+        let rows = if quota_rows == 0 { 1 } else { quota_rows } as f32;
+        Self::COZY_CARD_PAD_Y
+            + rows * Self::COZY_ROW_HEIGHT
+            + (rows - 1.0) * Self::COZY_ROW_GAP
+            + Self::COZY_CARD_BORDER
+    }
+
+    /// 双行样式一张卡的高度：底框 + n 组 + (n-1) 组距。
+    pub const fn twoline_card_height(quota_groups: usize) -> f32 {
+        let groups = if quota_groups == 0 { 1 } else { quota_groups } as f32;
+        Self::TWOLINE_CARD_PAD_Y
+            + groups * Self::TWOLINE_GROUP_HEIGHT
+            + (groups - 1.0) * Self::TWOLINE_GROUP_GAP
+            + Self::TWOLINE_CARD_BORDER
+    }
+
     /// 最小窗口高度：1张卡片（不含 dashboard）
     pub const MIN_HEIGHT: f32 = Self::FIXED_HEIGHT + Self::CARD_HEIGHT;
+    /// 紧凑样式的最小窗口高度：1 张紧凑卡。
+    pub const MIN_COMPACT_HEIGHT: f32 = Self::FIXED_HEIGHT
+        + Self::COMPACT_CARD_PAD_Y
+        + Self::COMPACT_ROW_HEIGHT
+        + Self::COMPACT_CARD_BORDER;
+
+    /// 指定样式和可见配额数占用的卡片区高度（含卡间间距）。
+    ///
+    /// `quota_count == 0` 对应空态页（全部隐藏 / 无配额 / provider 缺失 / 矮卡刷新），
+    /// 所有样式都预留一张 `CARD_HEIGHT` 位。
+    pub const fn quota_cards_height(
+        quota_count: usize,
+        card_style: crate::models::QuotaCardStyle,
+    ) -> f32 {
+        use crate::models::QuotaCardStyle as S;
+        if quota_count == 0 {
+            return Self::CARD_HEIGHT;
+        }
+        let count = quota_count as f32;
+        match card_style {
+            S::Compact => Self::compact_card_height(quota_count),
+            S::Cozy => Self::cozy_card_height(quota_count),
+            S::TwoLine => Self::twoline_card_height(quota_count),
+            S::Mini => count * Self::MINI_CARD_HEIGHT + (count - 1.0) * Self::CARD_SPACER,
+            S::Bar | S::Ring => count * Self::CARD_HEIGHT + (count - 1.0) * Self::CARD_SPACER,
+        }
+    }
+
+    /// 配额卡样式对应的最小窗口高度。合并卡 / 迷你卡比一张详情卡矮得多，
+    /// 套用 `MIN_HEIGHT` 会让少配额页面底部留出死空白。
+    pub const fn min_height_for_style(style: crate::models::QuotaCardStyle) -> f32 {
+        use crate::models::QuotaCardStyle as S;
+        match style {
+            S::Compact => Self::MIN_COMPACT_HEIGHT,
+            S::Cozy => {
+                Self::FIXED_HEIGHT
+                    + Self::COZY_CARD_PAD_Y
+                    + Self::COZY_ROW_HEIGHT
+                    + Self::COZY_CARD_BORDER
+            }
+            S::TwoLine => {
+                Self::FIXED_HEIGHT
+                    + Self::TWOLINE_CARD_PAD_Y
+                    + Self::TWOLINE_GROUP_HEIGHT
+                    + Self::TWOLINE_CARD_BORDER
+            }
+            S::Mini => Self::FIXED_HEIGHT + Self::MINI_CARD_HEIGHT,
+            S::Bar | S::Ring => Self::MIN_HEIGHT,
+        }
+    }
     /// Overview 面板的最小窗口高度：固定区域 + 1 张紧凑卡片。
     ///
     /// 不复用 `MIN_HEIGHT`（含一张 129px 详情大卡）：单 Provider 的 Overview
@@ -192,7 +333,7 @@ pub fn reset_popup_extra(detail_rows: usize, summary_line: bool) -> f32 {
 
 /// 根据 quota 数量和是否有 dashboard 行，计算弹出窗口高度
 pub fn compute_popup_height_for_quotas(quota_count: usize) -> f32 {
-    compute_popup_height_detailed(quota_count, true, false)
+    compute_popup_height_detailed(quota_count, true, false, crate::models::QuotaCardStyle::Bar)
 }
 
 /// 根据每个已启用 Provider 的 Overview 卡片行数计算弹出窗口高度
@@ -237,15 +378,9 @@ pub fn compute_popup_height_detailed(
     quota_count: usize,
     has_dashboard: bool,
     has_account_info: bool,
+    card_style: crate::models::QuotaCardStyle,
 ) -> f32 {
-    let count = quota_count.max(1);
-
-    let cards_height = count as f32 * PopupLayout::CARD_HEIGHT;
-    let spacers_height = if count > 1 {
-        (count - 1) as f32 * PopupLayout::CARD_SPACER
-    } else {
-        0.0
-    };
+    let cards_height = PopupLayout::quota_cards_height(quota_count, card_style);
     let dashboard_height = if has_dashboard {
         PopupLayout::DASHBOARD_ROW_HEIGHT
     } else {
@@ -257,13 +392,12 @@ pub fn compute_popup_height_detailed(
         0.0
     };
 
-    let raw_height = PopupLayout::FIXED_HEIGHT
-        + cards_height
-        + spacers_height
-        + dashboard_height
-        + account_height;
+    let raw_height = PopupLayout::FIXED_HEIGHT + cards_height + dashboard_height + account_height;
 
-    raw_height.clamp(PopupLayout::MIN_HEIGHT, PopupLayout::MAX_HEIGHT)
+    raw_height.clamp(
+        PopupLayout::min_height_for_style(card_style),
+        PopupLayout::MAX_HEIGHT,
+    )
 }
 
 #[cfg(test)]
@@ -346,18 +480,147 @@ mod tests {
 
     #[test]
     fn test_popup_height_without_dashboard() {
-        let with = compute_popup_height_detailed(2, true, false);
-        let without = compute_popup_height_detailed(2, false, false);
+        use crate::models::QuotaCardStyle;
+
+        let with = compute_popup_height_detailed(2, true, false, QuotaCardStyle::Bar);
+        let without = compute_popup_height_detailed(2, false, false, QuotaCardStyle::Bar);
         assert!(with > without);
         assert!((with - without - PopupLayout::DASHBOARD_ROW_HEIGHT).abs() < f32::EPSILON);
     }
 
     #[test]
     fn test_popup_height_with_account_info() {
-        let without = compute_popup_height_detailed(2, true, false);
-        let with = compute_popup_height_detailed(2, true, true);
+        use crate::models::QuotaCardStyle;
+
+        let without = compute_popup_height_detailed(2, true, false, QuotaCardStyle::Bar);
+        let with = compute_popup_height_detailed(2, true, true, QuotaCardStyle::Bar);
         assert!(with > without);
         assert!((with - without - PopupLayout::ACCOUNT_INFO_HEIGHT).abs() < f32::EPSILON);
+    }
+
+    // ── 紧凑样式高度 ──────────────────────────────────
+
+    /// 紧凑卡 = 底框 + n 行 + (n-1) 行距；n=0 按 1 行占位。
+    #[test]
+    fn compact_card_height_formula() {
+        // 1 行: 20 + 22 + 0 + 2 = 44
+        assert!((PopupLayout::compact_card_height(1) - 44.0).abs() < f32::EPSILON);
+        // 5 行: 20 + 5*22 + 4*4 + 2 = 148
+        assert!((PopupLayout::compact_card_height(5) - 148.0).abs() < f32::EPSILON);
+        assert_eq!(
+            PopupLayout::compact_card_height(0),
+            PopupLayout::compact_card_height(1)
+        );
+    }
+
+    /// 紧凑样式 5 条配额只占一张合并卡的高度，显著矮于逐卡布局且没有卡间 spacer。
+    #[test]
+    fn compact_popup_height_uses_single_card() {
+        use crate::models::QuotaCardStyle;
+
+        let h = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Compact);
+        let expected = PopupLayout::FIXED_HEIGHT
+            + PopupLayout::compact_card_height(5)
+            + PopupLayout::DASHBOARD_ROW_HEIGHT;
+        assert!((h - expected).abs() < f32::EPSILON);
+
+        let bar_h = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Bar);
+        assert!(h < bar_h);
+    }
+
+    /// quota_count == 0 是空态页（全部隐藏 / 无配额 / provider 缺失），
+    /// 渲染的是 ~100px 空态卡而非配额卡，所有样式都预留一张大卡位。
+    #[test]
+    fn popup_height_zero_quotas_reserves_empty_state_slot() {
+        use crate::models::QuotaCardStyle;
+
+        let expected = PopupLayout::FIXED_HEIGHT + PopupLayout::CARD_HEIGHT;
+        for style in [
+            QuotaCardStyle::Bar,
+            QuotaCardStyle::Ring,
+            QuotaCardStyle::Mini,
+            QuotaCardStyle::TwoLine,
+            QuotaCardStyle::Cozy,
+            QuotaCardStyle::Compact,
+        ] {
+            let h = compute_popup_height_detailed(0, false, false, style);
+            assert_eq!(h, expected, "style {style:?}");
+        }
+    }
+
+    /// 紧凑样式的最小窗口高度按一张紧凑卡算，单配额时不留死空白。
+    #[test]
+    fn compact_min_height_is_style_aware() {
+        use crate::models::QuotaCardStyle;
+
+        assert!(PopupLayout::MIN_COMPACT_HEIGHT < PopupLayout::MIN_HEIGHT);
+        assert_eq!(
+            PopupLayout::min_height_for_style(QuotaCardStyle::Compact),
+            PopupLayout::MIN_COMPACT_HEIGHT
+        );
+        assert_eq!(
+            PopupLayout::min_height_for_style(QuotaCardStyle::Bar),
+            PopupLayout::MIN_HEIGHT
+        );
+        let h = compute_popup_height_detailed(1, false, false, QuotaCardStyle::Compact);
+        assert_eq!(h, PopupLayout::MIN_COMPACT_HEIGHT);
+    }
+
+    // ── 宽松 / 双行 / 迷你卡高度 ──────────────────────────
+
+    /// 宽松卡 = 底框 + n 行 + (n-1) 行距；双行卡 = 底框 + n 组 + (n-1) 组距。
+    #[test]
+    fn cozy_and_twoline_card_height_formulas() {
+        // 宽松 5 行: 24 + 5*30 + 4*8 + 2 = 208
+        assert!((PopupLayout::cozy_card_height(5) - 208.0).abs() < f32::EPSILON);
+        // 双行 5 组: 24 + 5*38 + 4*10 + 2 = 256
+        assert!((PopupLayout::twoline_card_height(5) - 256.0).abs() < f32::EPSILON);
+        assert_eq!(
+            PopupLayout::cozy_card_height(0),
+            PopupLayout::cozy_card_height(1)
+        );
+        assert_eq!(
+            PopupLayout::twoline_card_height(0),
+            PopupLayout::twoline_card_height(1)
+        );
+    }
+
+    /// 四种省空间样式 5 条配额都应显著矮于逐卡布局；高度序 双行 > 宽松 > 紧凑。
+    #[test]
+    fn merged_styles_use_single_card() {
+        use crate::models::QuotaCardStyle;
+
+        let bar_h = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Bar);
+        let cozy = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Cozy);
+        let twoline = compute_popup_height_detailed(5, true, false, QuotaCardStyle::TwoLine);
+        let compact = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Compact);
+        let mini = compute_popup_height_detailed(5, true, false, QuotaCardStyle::Mini);
+
+        assert!(cozy < bar_h && twoline < bar_h && mini < bar_h);
+        assert!(compact < cozy && cozy < twoline);
+        // 迷你卡逐条小卡：n*56 + (n-1)*8
+        let expected_mini = PopupLayout::FIXED_HEIGHT
+            + 5.0 * PopupLayout::MINI_CARD_HEIGHT
+            + 4.0 * PopupLayout::CARD_SPACER
+            + PopupLayout::DASHBOARD_ROW_HEIGHT;
+        assert!((mini - expected_mini).abs() < f32::EPSILON);
+    }
+
+    /// 每种样式的最小窗口高度都按自己的单卡算。
+    #[test]
+    fn min_height_is_style_aware_for_all_styles() {
+        use crate::models::QuotaCardStyle;
+
+        assert!(PopupLayout::min_height_for_style(QuotaCardStyle::Cozy) < PopupLayout::MIN_HEIGHT);
+        assert!(
+            PopupLayout::min_height_for_style(QuotaCardStyle::TwoLine) < PopupLayout::MIN_HEIGHT
+        );
+        assert_eq!(
+            PopupLayout::min_height_for_style(QuotaCardStyle::Mini),
+            PopupLayout::FIXED_HEIGHT + PopupLayout::MINI_CARD_HEIGHT
+        );
+        let h = compute_popup_height_detailed(1, false, false, QuotaCardStyle::Mini);
+        assert_eq!(h, PopupLayout::FIXED_HEIGHT + PopupLayout::MINI_CARD_HEIGHT);
     }
 
     #[test]

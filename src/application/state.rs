@@ -279,14 +279,20 @@ impl AppSession {
     }
 
     pub fn popup_height(&self) -> f32 {
-        if self.nav.active_tab == NavTab::Overview {
+        let NavTab::Provider(id) = &self.nav.active_tab else {
             let rows = self.overview_card_rows();
             return crate::models::compute_popup_height_for_overview(&rows);
+        };
+        if !self.settings.provider.is_enabled(id) {
+            // 全部 Provider 被禁用时 active_tab 仍停留在其详情页，渲染的是启用引导卡，
+            // 按 MIN_HEIGHT 兜底，避免被迷你 / 合并卡最小高度压扁。
+            return crate::models::PopupLayout::MIN_HEIGHT;
         }
         let base = compute_popup_height(&self.nav, &self.provider_store, &self.settings);
         let extra = popup_embedded_history_extra(self);
+        let style = self.settings.display.quota_card_style;
         (base + extra).clamp(
-            crate::models::PopupLayout::MIN_HEIGHT,
+            crate::models::PopupLayout::min_height_for_style(style),
             crate::models::PopupLayout::MAX_HEIGHT,
         )
     }
@@ -908,16 +914,26 @@ pub fn compute_popup_height(
         _ => nav.last_provider_id.clone(),
     };
     let provider = store.find_by_id(&id);
+    let card_style = settings.display.quota_card_style;
+    // 传真实可见数；0（全部隐藏 / 无配额 / provider 缺失 / 矮卡样式的刷新
+    // spinner）由高度模型统一解释为非配额卡页，所有样式都预留一张大卡位。
     let quota_count = provider
         .map(|p| {
             let visible = settings.provider.visible_quota_count(&id, &p.quotas);
-            if visible == 0 && !p.quotas.is_empty() {
-                1 // 全部隐藏时显示空状态，至少预留 1 个卡片高度
+            // Refreshing 渲染的是 spinner 卡（至少需要 CARD_HEIGHT 位）：
+            // 当合并卡 / 迷你卡当前配额高度不足 CARD_HEIGHT 时传 0 预留大卡位；
+            // 已达到或超过 CARD_HEIGHT 时保留原配额数，避免刷新期间先缩窗再弹回。
+            if visible > 0
+                && p.connection == ConnectionStatus::Refreshing
+                && crate::models::PopupLayout::quota_cards_height(visible, card_style)
+                    < crate::models::PopupLayout::CARD_HEIGHT
+            {
+                0
             } else {
                 visible
             }
         })
-        .unwrap_or(1);
+        .unwrap_or(0);
 
     let (show_account, show_dashboard) = provider
         .map(|p| {
@@ -932,10 +948,14 @@ pub fn compute_popup_height(
             crate::models::reset_popup_extra(section.resets.len(), section.undisclosed > 0)
         })
         .unwrap_or(0.0);
-    let raw =
-        crate::models::compute_popup_height_detailed(quota_count, show_dashboard, show_account);
+    let raw = crate::models::compute_popup_height_detailed(
+        quota_count,
+        show_dashboard,
+        show_account,
+        card_style,
+    );
     (raw + reset_extra).clamp(
-        crate::models::PopupLayout::MIN_HEIGHT,
+        crate::models::PopupLayout::min_height_for_style(card_style),
         crate::models::PopupLayout::MAX_HEIGHT,
     )
 }
@@ -950,7 +970,12 @@ fn popup_embedded_history_extra(session: &AppSession) -> f32 {
     let NavTab::Provider(id) = &session.nav.active_tab else {
         return 0.0;
     };
-    let ring = session.settings.display.quota_card_style == QuotaCardStyle::Ring;
+    let card_style = session.settings.display.quota_card_style;
+    // 只有 Bar / Ring 内嵌折线；合并卡与迷你卡一律不加高。
+    if !matches!(card_style, QuotaCardStyle::Bar | QuotaCardStyle::Ring) {
+        return 0.0;
+    }
+    let ring = card_style == QuotaCardStyle::Ring;
     let collapsed = if ring {
         0.0
     } else {

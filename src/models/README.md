@@ -85,11 +85,11 @@ Refactored into a sub-directory with its own [README](settings/README.md). Key t
 
 ### `layout.rs` — Popup Window Sizing
 
-- **`PopupLayout`** — constants for popup dimensions: `WIDTH`, `CARD_HEIGHT`, `CARD_SPACER`, `DASHBOARD_ROW_HEIGHT`, `ACCOUNT_INFO_HEIGHT`, `MIN_HEIGHT`, `MIN_OVERVIEW_HEIGHT`, `MAX_HEIGHT`, plus Overview card/element sizing constants (`OVERVIEW_ITEM_HEIGHT`, `OVERVIEW_DOT_SIZE`, `OVERVIEW_ICON_SIZE`, `OVERVIEW_BAR_W`, `OVERVIEW_BAR_H`, `OVERVIEW_EXPANDED_BAR_H`, `OVERVIEW_EXPAND_W`, `OVERVIEW_QUOTA_LINE_HEIGHT`, `OVERVIEW_QUOTA_LINE_GAP` 等)
+- **`PopupLayout`** — constants for popup dimensions: `WIDTH`, `CARD_HEIGHT`, `CARD_SPACER`, `DASHBOARD_ROW_HEIGHT`, `ACCOUNT_INFO_HEIGHT`, `MIN_HEIGHT`, `MIN_OVERVIEW_HEIGHT`, `MAX_HEIGHT`, plus Overview card/element sizing constants (`OVERVIEW_ITEM_HEIGHT`, `OVERVIEW_DOT_SIZE`, `OVERVIEW_ICON_SIZE`, `OVERVIEW_BAR_W`, `OVERVIEW_BAR_H`, `OVERVIEW_EXPANDED_BAR_H`, `OVERVIEW_EXPAND_W`, `OVERVIEW_QUOTA_LINE_HEIGHT`, `OVERVIEW_QUOTA_LINE_GAP` 等) 与合并卡/迷你卡样式常量（`COMPACT_*`、`COZY_*`、`TWOLINE_*`、`MINI_CARD_HEIGHT`、`MIN_COMPACT_HEIGHT`、`*_card_height`/`min_height_for_style`）
   - `overview_multi_item_height(quota_rows)` — 计算展开态多行布局的卡片高度
   - `MIN_OVERVIEW_HEIGHT` — Overview 专属最小高度（`FIXED_HEIGHT + OVERVIEW_ITEM_HEIGHT`）；不复用 `MIN_HEIGHT`，避免单 Provider 时窗口多出 ~87px 死空白
-- **`compute_popup_height_for_quotas()`** — pure function mapping quota count to pixel height (clamped to min/max)
-- **`compute_popup_height_detailed()`** — extended height calculation with dashboard row and account info flags
+- **`compute_popup_height_for_quotas()`** — pure function mapping quota count to pixel height (clamped to min/max)；按线条样式逐卡计算
+- **`compute_popup_height_detailed()`** — extended height calculation with dashboard row / account info flags and card style；双行 / 宽松 / 紧凑按一张合并卡计算，迷你卡按逐条小卡计算，非大卡样式套用各自的最小高度
 - **`compute_popup_height_for_overview(card_rows)`** — height calculation from per-provider card row counts (`1` = 折叠/单配额单行卡片，`>1` = 展开态多行卡片，走 `overview_multi_item_height`)，clamped to `MIN_OVERVIEW_HEIGHT` / `MAX_HEIGHT`。行数由 `AppSession::overview_card_rows()` 按展开记忆算出，展开/收起卡片时窗口在 `MAX_HEIGHT` 范围内自适应调整高度
 
 ### `test_helpers.rs` — Test Fixtures

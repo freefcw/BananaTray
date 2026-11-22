@@ -292,6 +292,39 @@ pub(crate) fn render_quota_card(
             super::quota_ring::render_quota_ring(quota_view, theme, display_mode, history, on_hide)
                 .into_any_element()
         }
+        // 合并卡样式在面板层把所有配额合成一张卡；单卡调用退化为单行 / 单组卡。
+        QuotaCardStyle::Compact => super::quota_compact::render_compact_quota_card(
+            vec![super::quota_compact::CompactQuotaRow {
+                quota_view,
+                on_hide,
+            }],
+            theme,
+            display_mode,
+        ),
+        QuotaCardStyle::Cozy => super::quota_compact::render_cozy_quota_card(
+            vec![super::quota_compact::CompactQuotaRow {
+                quota_view,
+                on_hide,
+            }],
+            theme,
+            display_mode,
+        ),
+        QuotaCardStyle::TwoLine => super::quota_compact::render_twoline_quota_card(
+            vec![super::quota_compact::CompactQuotaRow {
+                quota_view,
+                on_hide,
+            }],
+            theme,
+            display_mode,
+        ),
+        QuotaCardStyle::Mini => super::quota_compact::render_mini_quota_card(
+            super::quota_compact::CompactQuotaRow {
+                quota_view,
+                on_hide,
+            },
+            theme,
+            display_mode,
+        ),
     }
 }
 

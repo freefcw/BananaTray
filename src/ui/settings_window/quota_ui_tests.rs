@@ -1,18 +1,24 @@
+use super::components::{render_dark_card, TAB_PADDING_X};
+use super::display_tab::render_quota_card_style_row;
+use super::providers::render_usage_section;
 use super::quota_thresholds::{self, QuotaThresholdChange};
 use super::quota_usage::{render_provider_quota_usage_card, render_quota_usage_stepper};
 use super::SettingsView;
-use crate::application::{QuotaThresholdUnitViewState, SettingChange};
+use crate::application::{
+    QuotaThresholdUnitViewState, RateLimitResetRowView, RateLimitResetSectionView,
+    ResetExpiryUrgency, SettingChange, SettingsProviderUsageViewState,
+};
 use crate::i18n::test_locale_guard;
 use crate::models::{
-    AppSettings, ProviderId, ProviderKind, QuotaThresholdTarget, QuotaThresholdUnit,
-    QuotaThresholds, QuotaThresholdsError,
+    AppSettings, ProviderId, ProviderKind, QuotaCardStyle, QuotaDisplayMode, QuotaThresholdTarget,
+    QuotaThresholdUnit, QuotaThresholds, QuotaThresholdsError,
 };
 use crate::providers::{ProviderManager, ProviderManagerHandle};
 use crate::runtime::{AppState, BackgroundJobSender, PersistentJobSender, SettingsWriter};
 use crate::theme::Theme;
 use gpui::{
-    div, point, px, size, AppContext, Bounds, Context, Entity, IntoElement, Modifiers,
-    ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, Window,
+    div, point, px, size, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
+    Modifiers, ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -792,4 +798,159 @@ fn threshold_global_collapses_strip_until_edit_clicked(cx: &mut TestAppContext) 
 
     click_selector(cx, "quota-threshold-edit-percentage");
     assert_threshold_fields_in_strip(cx, "global/edit-click");
+}
+
+struct QuotaStyleRowHarness {
+    current: QuotaCardStyle,
+    selected: Rc<RefCell<Vec<QuotaCardStyle>>>,
+}
+
+impl Render for QuotaStyleRowHarness {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::dark();
+        let selected = self.selected.clone();
+        let entity = cx.entity().clone();
+        div()
+            .size_full()
+            .px(px(TAB_PADDING_X))
+            .child(render_dark_card(&theme).child(render_quota_card_style_row(
+                self.current,
+                &theme,
+                move |style, _window, cx| {
+                    selected.borrow_mut().push(style);
+                    entity.update(cx, |harness, cx| {
+                        harness.current = style;
+                        cx.notify();
+                    });
+                },
+            )))
+    }
+}
+
+/// 显示设置页 6 档「额度样式」分段控件在最小窗宽 (460px) 与默认窗宽 (600px) 下：
+/// 标题与说明独占上方全宽，下方 6 档单行排布且不越出卡片边界，点击可派发对应样式。
+#[gpui::test]
+fn display_quota_card_style_row_fits_from_min_to_default_width(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for locale in ["en", "zh-CN"] {
+        rust_i18n::set_locale(locale);
+        for width in [460.0_f32, 600.0] {
+            let selected = Rc::new(RefCell::new(Vec::new()));
+            let selected_ref = selected.clone();
+            let (_harness, test_cx): (Entity<QuotaStyleRowHarness>, &mut VisualTestContext) = cx
+                .add_window_view(move |_, _| QuotaStyleRowHarness {
+                    current: QuotaCardStyle::Bar,
+                    selected: selected_ref,
+                });
+            test_cx.simulate_resize(size(px(width), px(800.0)));
+            draw(test_cx);
+
+            let case = format!("{locale}/{width}px");
+            let row = bounds(test_cx, "quota-card-style-row");
+            let header = bounds(test_cx, "stacked-segmented-header");
+            let control = bounds(test_cx, "stacked-segmented-control");
+            assert!(
+                f32::from(header.size.width) >= width - 75.0,
+                "[{case}] stacked header should keep full width: header={header:?} row={row:?}"
+            );
+            assert!(
+                control.right() <= row.right() + px(0.5) && control.left() >= row.left() - px(0.5),
+                "[{case}] control exceeded row bounds: control={control:?} row={row:?}"
+            );
+
+            let first_pill = bounds(test_cx, "segmented-pill-0");
+            for i in 0..6 {
+                let pill = bounds(
+                    test_cx,
+                    match i {
+                        0 => "segmented-pill-0",
+                        1 => "segmented-pill-1",
+                        2 => "segmented-pill-2",
+                        3 => "segmented-pill-3",
+                        4 => "segmented-pill-4",
+                        _ => "segmented-pill-5",
+                    },
+                );
+                assert!(
+                    (f32::from(pill.origin.y) - f32::from(first_pill.origin.y)).abs() <= 0.5,
+                    "[{case}] pill {i} wrapped unexpectedly: first={first_pill:?} pill={pill:?}"
+                );
+                assert!(
+                    pill.right() <= row.right() - px(14.0) + px(0.5)
+                        && pill.left() >= row.left() + px(14.0) - px(0.5),
+                    "[{case}] pill {i} clipped outside row: pill={pill:?} row={row:?}"
+                );
+            }
+
+            click_selector(test_cx, "segmented-pill-5");
+            assert_eq!(
+                selected.borrow().as_slice(),
+                &[QuotaCardStyle::Compact],
+                "[{case}] clicking Compact pill must select Compact"
+            );
+        }
+    }
+    rust_i18n::set_locale("en");
+}
+
+struct UsageResetsOnlyHarness {
+    style: QuotaCardStyle,
+}
+
+impl Render for UsageResetsOnlyHarness {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::dark();
+        let usage = SettingsProviderUsageViewState::Quotas {
+            quotas: Vec::new(),
+            resets: Some(RateLimitResetSectionView {
+                rows: vec![RateLimitResetRowView {
+                    reset_type: "Full reset".to_string(),
+                    granted_at: "2026-11-22 10:00".to_string(),
+                    expires_at: "2026-11-29 10:00 (7 Days)".to_string(),
+                    expires_on: "11/29 10:00".to_string(),
+                    expires_in: Some("7 Days".to_string()),
+                    expiry_urgency: ResetExpiryUrgency::Safe,
+                }],
+                summary: None,
+            }),
+        };
+        div().size_full().child(
+            div()
+                .w(px(390.0))
+                .debug_selector(|| "usage-section-under-test".to_string())
+                .child(render_usage_section(
+                    &usage,
+                    &theme,
+                    QuotaDisplayMode::Remaining,
+                    self.style,
+                )),
+        )
+    }
+}
+
+/// 当 Provider 仅返回限流重置明细而 `quotas` 为空时，合并卡样式不能渲染空白配额卡片容器，
+/// 整体高度应与 Bar 样式一致。
+#[gpui::test]
+fn provider_usage_resets_only_renders_no_empty_quota_card(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    let measure = |cx: &mut TestAppContext, style: QuotaCardStyle| -> f32 {
+        let (_harness, test_cx): (Entity<UsageResetsOnlyHarness>, &mut VisualTestContext) =
+            cx.add_window_view(move |_, _| UsageResetsOnlyHarness { style });
+        draw(test_cx);
+        f32::from(bounds(test_cx, "usage-section-under-test").size.height)
+    };
+
+    let bar_h = measure(cx, QuotaCardStyle::Bar);
+    for style in [
+        QuotaCardStyle::Compact,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Mini,
+    ] {
+        let h = measure(cx, style);
+        assert!(
+            (h - bar_h).abs() <= 0.5,
+            "{style:?} rendered extra empty card height {h} vs Bar {bar_h}"
+        );
+    }
 }

@@ -6,6 +6,9 @@ pub(in crate::ui::settings_window) mod shared;
 mod sidebar;
 pub(crate) mod token_input_panel;
 
+#[cfg(all(test, feature = "ui-tests"))]
+pub(super) use detail::render_usage_section;
+
 use super::SettingsView;
 use crate::application::{settings_providers_tab_view_state, SettingsProviderRightPaneViewState};
 use crate::theme::Theme;

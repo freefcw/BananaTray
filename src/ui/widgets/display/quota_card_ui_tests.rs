@@ -1,7 +1,10 @@
 //! GPUI mock-window 回归：配额卡内嵌折线放大前后的实测高度差与 `PopupLayout` 模型一致。
 //! 跑法：`just test-popup-ui`（需要 `ui-tests` feature）。
 
-use super::{render_quota_card, QuotaCardHistory};
+use super::{
+    render_compact_quota_card, render_cozy_quota_card, render_mini_quota_card, render_quota_card,
+    render_twoline_quota_card, CompactQuotaRow, QuotaCardHistory,
+};
 use crate::application::{
     HistoryChartAxisView, HistoryChartView, HistoryLineView, HistoryPointView, HistorySegmentView,
     QuotaDisplayViewState,
@@ -178,4 +181,299 @@ fn quota_card_ring_height_matches_popup_layout(cx: &mut TestAppContext) {
         "ring expand extra {expand_extra}, expect {}",
         PopupLayout::expanded_history_extra(true)
     );
+}
+
+struct CompactHarness {
+    style: QuotaCardStyle,
+    quota_views: Vec<QuotaDisplayViewState>,
+    width: f32,
+}
+
+impl Render for CompactHarness {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::dark();
+        let rows: Vec<_> = self
+            .quota_views
+            .iter()
+            .map(|quota_view| CompactQuotaRow {
+                quota_view,
+                on_hide: quota_view.hideable.then(|| {
+                    Box::new(|_: &gpui::MouseDownEvent, _: &mut Window, _: &mut gpui::App| {})
+                        as super::QuotaHideHandler
+                }),
+            })
+            .collect();
+        // 迷你卡逐条渲染并加卡间 spacer，其余合并卡样式一张卡装全部行。
+        let content = match self.style {
+            QuotaCardStyle::Mini => {
+                let mut cards = div().flex_col();
+                for (i, row) in rows.into_iter().enumerate() {
+                    if i > 0 {
+                        cards = cards.child(div().h(px(PopupLayout::CARD_SPACER)));
+                    }
+                    cards = cards.child(render_mini_quota_card(
+                        row,
+                        &theme,
+                        QuotaDisplayMode::Remaining,
+                    ));
+                }
+                cards.into_any_element()
+            }
+            QuotaCardStyle::Cozy => {
+                render_cozy_quota_card(rows, &theme, QuotaDisplayMode::Remaining)
+            }
+            QuotaCardStyle::TwoLine => {
+                render_twoline_quota_card(rows, &theme, QuotaDisplayMode::Remaining)
+            }
+            QuotaCardStyle::Compact => {
+                render_compact_quota_card(rows, &theme, QuotaDisplayMode::Remaining)
+            }
+            QuotaCardStyle::Bar | QuotaCardStyle::Ring => {
+                unreachable!("CompactHarness only exercises compact/mini card family")
+            }
+        };
+        div().size_full().child(
+            div()
+                .w(px(self.width))
+                .debug_selector(|| "quota-card-under-test".to_string())
+                .child(content),
+        )
+    }
+}
+
+fn measured_compact_height(cx: &mut TestAppContext, style: QuotaCardStyle, rows: usize) -> f32 {
+    let quota_views = (0..rows)
+        .map(|i| QuotaDisplayViewState {
+            quota: QuotaInfo::with_details(
+                format!("quota-{i}"),
+                50.0,
+                100.0,
+                QuotaType::Session,
+                Some(QuotaDetailSpec::ResetAt {
+                    epoch_secs: 1_800_000_000,
+                }),
+            ),
+            label: format!("Quota {i}"),
+            detail: "Resets in 2 days".to_string(),
+            status_level: StatusLevel::Green,
+            hideable: false,
+        })
+        .collect();
+    let (_harness, cx): (Entity<CompactHarness>, &mut VisualTestContext) =
+        cx.add_window_view(move |_, _| CompactHarness {
+            style,
+            quota_views,
+            width: CARD_TEST_WIDTH,
+        });
+    cx.update(|window, cx| window.draw(cx).clear());
+    let bounds = cx
+        .debug_bounds("quota-card-under-test")
+        .expect("missing debug bounds for quota-card-under-test");
+    f32::from(bounds.size.height)
+}
+
+/// 紧凑样式：一张卡装 n 行配额，实测高度与 `compact_card_height(n)` 一致。
+#[gpui::test]
+fn quota_card_compact_height_matches_popup_layout(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for rows in [1usize, 3, 5] {
+        let measured = measured_compact_height(cx, QuotaCardStyle::Compact, rows);
+        let expected = PopupLayout::compact_card_height(rows);
+        assert!(
+            (measured - expected).abs() <= 0.5,
+            "compact card {rows} rows: measured {measured}, expect {expected}"
+        );
+    }
+}
+
+/// 宽松样式：实测高度与 `cozy_card_height(n)` 一致。
+#[gpui::test]
+fn quota_card_cozy_height_matches_popup_layout(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for rows in [1usize, 3, 5] {
+        let measured = measured_compact_height(cx, QuotaCardStyle::Cozy, rows);
+        let expected = PopupLayout::cozy_card_height(rows);
+        assert!(
+            (measured - expected).abs() <= 0.5,
+            "cozy card {rows} rows: measured {measured}, expect {expected}"
+        );
+    }
+}
+
+/// 双行样式：实测高度与 `twoline_card_height(n)` 一致。
+#[gpui::test]
+fn quota_card_twoline_height_matches_popup_layout(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for rows in [1usize, 3, 5] {
+        let measured = measured_compact_height(cx, QuotaCardStyle::TwoLine, rows);
+        let expected = PopupLayout::twoline_card_height(rows);
+        assert!(
+            (measured - expected).abs() <= 0.5,
+            "twoline card {rows} groups: measured {measured}, expect {expected}"
+        );
+    }
+}
+
+/// 迷你卡：n 张小卡 + (n-1) spacer，实测高度与模型一致。
+#[gpui::test]
+fn quota_card_mini_height_matches_popup_layout(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for rows in [1usize, 3, 5] {
+        let measured = measured_compact_height(cx, QuotaCardStyle::Mini, rows);
+        let n = rows as f32;
+        let expected = n * PopupLayout::MINI_CARD_HEIGHT + (n - 1.0) * PopupLayout::CARD_SPACER;
+        assert!(
+            (measured - expected).abs() <= 0.5,
+            "mini {rows} cards: measured {measured}, expect {expected}"
+        );
+    }
+}
+
+fn long_quota_views(hideable_first: bool) -> Vec<QuotaDisplayViewState> {
+    vec![
+        QuotaDisplayViewState {
+            quota: QuotaInfo::with_details(
+                "quota-0",
+                50.0,
+                100.0,
+                QuotaType::Weekly,
+                Some(QuotaDetailSpec::ResetAt {
+                    epoch_secs: 1_800_000_000,
+                }),
+            ),
+            label: "周配额 (Claude/GPT)".to_string(),
+            detail: "⏱ 4 小时 35 分钟后重置".to_string(),
+            status_level: StatusLevel::Green,
+            hideable: hideable_first,
+        },
+        QuotaDisplayViewState {
+            quota: QuotaInfo::with_details(
+                "quota-1",
+                50.0,
+                100.0,
+                QuotaType::Weekly,
+                Some(QuotaDetailSpec::ResetAt {
+                    epoch_secs: 1_800_000_000,
+                }),
+            ),
+            label: "Weekly (Claude/GPT)".to_string(),
+            detail: "$12.34 / $100.00 remaining".to_string(),
+            status_level: StatusLevel::Yellow,
+            hideable: false,
+        },
+    ]
+}
+
+/// 长标签 + 长详情（含重置文案与余额明细）+ 可隐藏按钮：
+/// 1) 弹窗宽度 (348px) 下标签保留可读宽度、进度条与隐藏按钮不缩扁且不溢出卡片；
+/// 2) 设置窗最小宽度右侧详情区 (251px) 下进度条仍不溢出卡片右边界。
+#[gpui::test]
+fn quota_card_merged_styles_handle_long_labels_and_details_without_overflow(
+    cx: &mut TestAppContext,
+) {
+    let _locale_guard = test_locale_guard("en");
+    let styles = [
+        QuotaCardStyle::Compact,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Mini,
+    ];
+
+    for style in styles {
+        // 1. 弹窗宽度 (348px)，带隐藏按钮
+        let quota_views = long_quota_views(true);
+        let (_harness, test_cx): (Entity<CompactHarness>, &mut VisualTestContext) = cx
+            .add_window_view(move |_, _| CompactHarness {
+                style,
+                quota_views,
+                width: CARD_TEST_WIDTH,
+            });
+        test_cx.update(|window, cx| window.draw(cx).clear());
+
+        let card = test_cx
+            .debug_bounds("quota-card-under-test")
+            .expect("missing card bounds");
+        let expected_h = match style {
+            QuotaCardStyle::Compact => PopupLayout::compact_card_height(2),
+            QuotaCardStyle::Cozy => PopupLayout::cozy_card_height(2),
+            QuotaCardStyle::TwoLine => PopupLayout::twoline_card_height(2),
+            QuotaCardStyle::Mini => 2.0 * PopupLayout::MINI_CARD_HEIGHT + PopupLayout::CARD_SPACER,
+            QuotaCardStyle::Bar | QuotaCardStyle::Ring => unreachable!(),
+        };
+        assert!(
+            (f32::from(card.size.height) - expected_h).abs() <= 0.5,
+            "[{style:?}/popup] height {} != {expected_h}",
+            f32::from(card.size.height)
+        );
+
+        let hide = test_cx
+            .debug_bounds("quota-row-hide-quota-0")
+            .expect("missing hide button bounds");
+        assert!(
+            f32::from(hide.size.width) >= 15.5,
+            "[{style:?}/popup] hide button shrunk to {:?}",
+            hide.size
+        );
+        assert!(
+            hide.right() <= card.right() - px(16.0) + px(0.5),
+            "[{style:?}/popup] hide button overflowed card: hide={hide:?} card={card:?}"
+        );
+
+        for (key, label_sel, bar_sel) in [
+            (
+                "quota-0",
+                "quota-row-label-quota-0",
+                "quota-row-bar-quota-0",
+            ),
+            (
+                "quota-1",
+                "quota-row-label-quota-1",
+                "quota-row-bar-quota-1",
+            ),
+        ] {
+            let label = test_cx
+                .debug_bounds(label_sel)
+                .expect("missing label bounds");
+            let bar = test_cx.debug_bounds(bar_sel).expect("missing bar bounds");
+            assert!(
+                f32::from(label.size.width) >= 45.0,
+                "[{style:?}/popup/{key}] label starved: {:?}",
+                label.size
+            );
+            assert!(
+                bar.right() <= card.right() - px(16.0) + px(0.5),
+                "[{style:?}/popup/{key}] bar overflowed card: bar={bar:?} card={card:?}"
+            );
+        }
+
+        // 2. 设置页最小宽度右侧详情区 (460 - 160 - 1 - 48 = 251px)，无隐藏按钮
+        let narrow_views = long_quota_views(false);
+        let (_harness, narrow_cx): (Entity<CompactHarness>, &mut VisualTestContext) = cx
+            .add_window_view(move |_, _| CompactHarness {
+                style,
+                quota_views: narrow_views,
+                width: 251.0,
+            });
+        narrow_cx.update(|window, cx| window.draw(cx).clear());
+        let narrow_card = narrow_cx
+            .debug_bounds("quota-card-under-test")
+            .expect("missing narrow card bounds");
+        assert!(
+            (f32::from(narrow_card.size.height) - expected_h).abs() <= 0.5,
+            "[{style:?}/narrow] height {} != {expected_h}",
+            f32::from(narrow_card.size.height)
+        );
+        for (key, bar_sel) in [
+            ("quota-0", "quota-row-bar-quota-0"),
+            ("quota-1", "quota-row-bar-quota-1"),
+        ] {
+            let bar = narrow_cx
+                .debug_bounds(bar_sel)
+                .expect("missing narrow bar bounds");
+            assert!(
+                bar.right() <= narrow_card.right() - px(16.0) + px(0.5),
+                "[{style:?}/narrow/{key}] bar overflowed narrow card: bar={bar:?} card={narrow_card:?}"
+            );
+        }
+    }
 }

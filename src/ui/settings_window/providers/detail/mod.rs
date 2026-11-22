@@ -6,6 +6,9 @@ mod quota_visibility;
 mod settings_section;
 mod usage;
 
+#[cfg(all(test, feature = "ui-tests"))]
+pub(in crate::ui::settings_window) use usage::render_usage_section;
+
 use super::super::SettingsView;
 use crate::application::{AppAction, ProviderDetailTab, SettingsProviderDetailViewState};
 use crate::models::ProviderId;

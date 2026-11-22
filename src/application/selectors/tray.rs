@@ -156,13 +156,23 @@ pub fn provider_detail_view_state(
 
     let body = provider_body_view_state(&session.settings, session.nav.generation, &provider);
 
-    let history_charts = match &session.popup_history_ui.load {
-        HistoryLoadState::Ready {
-            provider_id, ready, ..
-        } if provider_id == id => {
-            super::history::history_charts_view(ready, session.settings.display.quota_display_mode)
+    let quota_card_style = session.settings.display.quota_card_style;
+
+    let history_charts = if matches!(
+        quota_card_style,
+        crate::models::QuotaCardStyle::Bar | crate::models::QuotaCardStyle::Ring
+    ) {
+        match &session.popup_history_ui.load {
+            HistoryLoadState::Ready {
+                provider_id, ready, ..
+            } if provider_id == id => super::history::history_charts_view(
+                ready,
+                session.settings.display.quota_display_mode,
+            ),
+            _ => Vec::new(),
         }
-        _ => Vec::new(),
+    } else {
+        Vec::new()
     };
 
     ProviderDetailViewState::Panel(ProviderPanelViewState {
@@ -172,7 +182,7 @@ pub fn provider_detail_view_state(
         stale_failure,
         body,
         quota_display_mode: session.settings.display.quota_display_mode,
-        quota_card_style: session.settings.display.quota_card_style,
+        quota_card_style,
         history_charts,
         expanded_history_keys: session
             .expanded_history_charts

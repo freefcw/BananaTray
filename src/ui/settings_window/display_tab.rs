@@ -1,6 +1,6 @@
 use super::components::{
     render_dark_card, render_divider, render_section_header, render_segmented_row,
-    render_toggle_setting, TAB_PADDING_BOTTOM, TAB_PADDING_X,
+    render_stacked_segmented_row, render_toggle_setting, TAB_PADDING_BOTTOM, TAB_PADDING_X,
 };
 use super::SettingsView;
 use crate::application::{AppAction, SettingChange};
@@ -9,7 +9,7 @@ use crate::models::{
     TrayIconStyle,
 };
 use crate::theme::Theme;
-use gpui::{div, px, Div, ParentElement, Styled};
+use gpui::{div, px, Div, InteractiveElement, ParentElement, Styled};
 use rust_i18n::t;
 
 impl SettingsView {
@@ -226,20 +226,8 @@ impl SettingsView {
 
     fn render_quota_card_style_setting(&self, settings: &AppSettings, theme: &Theme) -> Div {
         let state = self.state.clone();
-        render_segmented_row(
-            &t!("settings.quota_card_style"),
-            &t!("settings.quota_card_style.desc"),
-            vec![
-                (
-                    t!("settings.quota_card_style.bar").to_string(),
-                    QuotaCardStyle::Bar,
-                ),
-                (
-                    t!("settings.quota_card_style.ring").to_string(),
-                    QuotaCardStyle::Ring,
-                ),
-            ],
-            &settings.display.quota_card_style,
+        render_quota_card_style_row(
+            settings.display.quota_card_style,
             theme,
             move |style, window, cx| {
                 crate::bootstrap::dispatch_in_window(
@@ -307,4 +295,36 @@ impl SettingsView {
             },
         )
     }
+}
+
+/// 「显示」页全局额度样式选择器行：6 档选项采用堆叠分段控件，避免最小窗宽下挤压标题或裁切选项。
+pub(super) fn render_quota_card_style_row<F>(
+    current: QuotaCardStyle,
+    theme: &Theme,
+    on_select: F,
+) -> Div
+where
+    F: Fn(QuotaCardStyle, &mut gpui::Window, &mut gpui::App) + Clone + 'static,
+{
+    // 六档按卡高从高到低排列：大卡 → 迷你卡 → 合并卡（双行 → 宽松 → 紧凑）。
+    let options = [
+        QuotaCardStyle::Bar,
+        QuotaCardStyle::Ring,
+        QuotaCardStyle::Mini,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::Compact,
+    ]
+    .iter()
+    .map(|style| (super::components::quota_card_style_label(*style), *style))
+    .collect();
+    render_stacked_segmented_row(
+        &t!("settings.quota_card_style"),
+        &t!("settings.quota_card_style.desc"),
+        options,
+        &current,
+        theme,
+        on_select,
+    )
+    .debug_selector(|| "quota-card-style-row".to_string())
 }

@@ -179,85 +179,115 @@ impl AppView {
     ) -> AnyElement {
         let theme = Theme::clone(cx.global::<Theme>());
         let quotas_container = match &vm.body {
-            ProviderBodyViewState::Refreshing { provider_name } => {
-                self.render_refreshing_state(provider_name, &theme)
-            }
+            ProviderBodyViewState::Refreshing { provider_name } => self
+                .render_refreshing_state(provider_name, &theme)
+                .into_any_element(),
             ProviderBodyViewState::Quotas { quotas, generation } => {
-                let mut cards = div().flex_col();
-                for (i, quota) in quotas.iter().enumerate() {
-                    if i > 0 {
-                        cards = cards.child(div().h(px(8.0)));
+                use crate::models::QuotaCardStyle as S;
+                match vm.quota_card_style {
+                    // 合并卡样式：全部配额合进一张卡，不渲染内嵌折线。
+                    S::Compact | S::Cozy | S::TwoLine => {
+                        let rows: Vec<_> = quotas
+                            .iter()
+                            .map(|quota| crate::ui::widgets::CompactQuotaRow {
+                                quota_view: quota,
+                                on_hide: self.quota_hide_handler(&vm.id, quota),
+                            })
+                            .collect();
+                        match vm.quota_card_style {
+                            S::Compact => crate::ui::widgets::render_compact_quota_card(
+                                rows,
+                                &theme,
+                                vm.quota_display_mode,
+                            ),
+                            S::Cozy => crate::ui::widgets::render_cozy_quota_card(
+                                rows,
+                                &theme,
+                                vm.quota_display_mode,
+                            ),
+                            S::TwoLine => crate::ui::widgets::render_twoline_quota_card(
+                                rows,
+                                &theme,
+                                vm.quota_display_mode,
+                            ),
+                            S::Bar | S::Ring | S::Mini => unreachable!(),
+                        }
                     }
-                    let history = vm
-                        .history_charts
-                        .iter()
-                        .find(|chart| chart.quota_key == quota.quota.stable_key)
-                        .map(|chart| {
-                            let expanded = vm
-                                .expanded_history_keys
-                                .iter()
-                                .any(|key| key == &quota.quota.stable_key);
-                            let state = self.state.clone();
-                            let provider_id = vm.id.clone();
-                            let quota_key = quota.quota.stable_key.clone();
-                            crate::ui::widgets::QuotaCardHistory {
-                                chart,
-                                expanded,
-                                on_toggle: Some(Box::new(
-                                    move |_: &gpui::MouseDownEvent,
-                                          window: &mut gpui::Window,
-                                          cx: &mut gpui::App| {
-                                        crate::bootstrap::dispatch_in_window(
-                                            &state,
-                                            AppAction::ToggleHistoryChartExpanded {
-                                                provider_id: provider_id.clone(),
-                                                quota_key: quota_key.clone(),
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    },
-                                )
-                                    as crate::ui::widgets::QuotaChartToggleHandler),
+                    // 迷你卡：逐条半高小卡，同样不渲染内嵌折线。
+                    S::Mini => {
+                        let mut cards = div().flex_col();
+                        for (i, quota) in quotas.iter().enumerate() {
+                            if i > 0 {
+                                cards = cards.child(div().h(px(8.0)));
                             }
-                        });
-                    let on_hide = quota.hideable.then(|| {
-                        let state = self.state.clone();
-                        let provider_id = vm.id.clone();
-                        let quota_key = quota.quota.stable_key.clone();
-                        Box::new(
-                            move |_: &gpui::MouseDownEvent,
-                                  window: &mut gpui::Window,
-                                  cx: &mut gpui::App| {
-                                crate::bootstrap::dispatch_in_window(
-                                    &state,
-                                    AppAction::UpdateSetting(
-                                        SettingChange::ToggleQuotaVisibility {
-                                            provider_id: provider_id.clone(),
-                                            quota_key: quota_key.clone(),
+                            cards = cards.child(crate::ui::widgets::render_mini_quota_card(
+                                crate::ui::widgets::CompactQuotaRow {
+                                    quota_view: quota,
+                                    on_hide: self.quota_hide_handler(&vm.id, quota),
+                                },
+                                &theme,
+                                vm.quota_display_mode,
+                            ));
+                        }
+                        cards.into_any_element()
+                    }
+                    S::Bar | S::Ring => {
+                        let mut cards = div().flex_col();
+                        for (i, quota) in quotas.iter().enumerate() {
+                            if i > 0 {
+                                cards = cards.child(div().h(px(8.0)));
+                            }
+                            let history = vm
+                                .history_charts
+                                .iter()
+                                .find(|chart| chart.quota_key == quota.quota.stable_key)
+                                .map(|chart| {
+                                    let expanded = vm
+                                        .expanded_history_keys
+                                        .iter()
+                                        .any(|key| key == &quota.quota.stable_key);
+                                    let state = self.state.clone();
+                                    let provider_id = vm.id.clone();
+                                    let quota_key = quota.quota.stable_key.clone();
+                                    crate::ui::widgets::QuotaCardHistory {
+                                    chart,
+                                    expanded,
+                                    on_toggle: Some(Box::new(
+                                        move |_: &gpui::MouseDownEvent,
+                                              window: &mut gpui::Window,
+                                              cx: &mut gpui::App| {
+                                            crate::bootstrap::dispatch_in_window(
+                                                &state,
+                                                AppAction::ToggleHistoryChartExpanded {
+                                                    provider_id: provider_id.clone(),
+                                                    quota_key: quota_key.clone(),
+                                                },
+                                                window,
+                                                cx,
+                                            );
                                         },
-                                    ),
-                                    window,
-                                    cx,
-                                );
-                            },
-                        ) as crate::ui::widgets::QuotaHideHandler
-                    });
-                    cards = cards.child(crate::ui::widgets::render_quota_card(
-                        quota,
-                        &theme,
-                        *generation,
-                        vm.quota_display_mode,
-                        vm.quota_card_style,
-                        history,
-                        on_hide,
-                    ));
+                                    )
+                                        as crate::ui::widgets::QuotaChartToggleHandler),
+                                }
+                                });
+                            let on_hide = self.quota_hide_handler(&vm.id, quota);
+                            cards = cards.child(crate::ui::widgets::render_quota_card(
+                                quota,
+                                &theme,
+                                *generation,
+                                vm.quota_display_mode,
+                                vm.quota_card_style,
+                                history,
+                                on_hide,
+                            ));
+                        }
+                        cards.into_any_element()
+                    }
                 }
-                cards
             }
-            ProviderBodyViewState::Empty(empty_vm) => {
-                self.render_provider_empty_state(empty_vm, cx)
-            }
+            ProviderBodyViewState::Empty(empty_vm) => self
+                .render_provider_empty_state(empty_vm, cx)
+                .into_any_element(),
         };
 
         // Dashboard 链接行（受 show_dashboard_button 设置控制，账户卡片存在时隐藏）
@@ -512,6 +542,32 @@ impl AppView {
                 .child(badge),
             None => left,
         }
+    }
+
+    /// 配额卡的「隐藏配额」按钮回调：仅 hideable（超额用量余额）配额才有。
+    fn quota_hide_handler(
+        &self,
+        provider_id: &ProviderId,
+        quota: &crate::application::QuotaDisplayViewState,
+    ) -> Option<crate::ui::widgets::QuotaHideHandler> {
+        quota.hideable.then(|| {
+            let state = self.state.clone();
+            let provider_id = provider_id.clone();
+            let quota_key = quota.quota.stable_key.clone();
+            Box::new(
+                move |_: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
+                    crate::bootstrap::dispatch_in_window(
+                        &state,
+                        AppAction::UpdateSetting(SettingChange::ToggleQuotaVisibility {
+                            provider_id: provider_id.clone(),
+                            quota_key: quota_key.clone(),
+                        }),
+                        window,
+                        cx,
+                    );
+                },
+            ) as crate::ui::widgets::QuotaHideHandler
+        })
     }
 
     fn render_refreshing_state(&self, provider_name: &str, theme: &Theme) -> Div {
