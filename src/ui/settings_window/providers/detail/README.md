@@ -15,7 +15,8 @@
 - `settings_section.rs` renders the `Settings` sub-tab content:
   1. Provider settings capability card (`TokenInput` / `NewApiEditable` / `ScriptEditable`); for `SettingsCapability::None` on a monitorable provider, no redundant placeholder box is rendered, while non-monitorable (`Informational` / `Placeholder`) providers render a single explanatory card.
   2. The `quota_visibility` card (when `show_quota_visibility` is true).
-  3. The unified `render_rules_card` combining the per-provider usage-step row (`quota_usage::render_provider_quota_usage_row`) and per-unit quota-thresholds rows (`quota_thresholds::append_provider_threshold_units`). Uncustomized threshold units in provider view collapse to a single-line summary (`● notify ● critical ● warning [Customize]`) and expand into the 4-segment strip/editor when customized or being edited.
+  3. The `quota_card_style` override card (`render_quota_card_style_card`, when `show_quota_visibility` is true): per-provider dropdown override (`Option<QuotaCardStyle>`, `None` = inherit global `display.quota_card_style` with label showing the inherited style).
+  4. The unified `render_rules_card` combining the per-provider usage-step row (`quota_usage::render_provider_quota_usage_row`) and per-unit quota-thresholds rows (`quota_thresholds::append_provider_threshold_units`). Uncustomized threshold units in provider view collapse to a single-line summary (`● notify ● critical ● warning [Customize]`) and expand into the 4-segment strip/editor when customized or being edited.
 - `actions.rs` owns the editable-provider edit/delete flow. It renders the same settings card as the
   Token panel (`shared::render_settings_card` + `render_action_button(.., ButtonSize::Panel, ..)`),
   so the settings section looks identical for token-input and editable providers. Add new card-level

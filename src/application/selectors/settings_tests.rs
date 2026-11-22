@@ -626,6 +626,41 @@ fn settings_detail_inherits_quota_card_style() {
     assert_eq!(view_state.detail.quota_card_style, QuotaCardStyle::Ring);
 }
 
+#[test]
+fn settings_detail_quota_card_style_override_wins() {
+    use crate::models::QuotaCardStyle;
+
+    let _locale_guard = setup_locale();
+    let mut settings = AppSettings::default();
+    settings
+        .provider
+        .set_provider_enabled(ProviderKind::Claude, true);
+    settings.display.quota_card_style = QuotaCardStyle::Bar;
+    settings
+        .provider
+        .set_quota_card_style_override(&pid(ProviderKind::Claude), Some(QuotaCardStyle::Compact));
+
+    let session = make_session(
+        settings,
+        pid(ProviderKind::Claude),
+        vec![make_provider(
+            ProviderKind::Claude,
+            ConnectionStatus::Connected,
+        )],
+    );
+
+    let view_state = settings_providers_tab_view_state(&session);
+    assert_eq!(view_state.detail.quota_card_style, QuotaCardStyle::Compact);
+    assert_eq!(
+        view_state.detail.quota_card_style_override,
+        Some(QuotaCardStyle::Compact)
+    );
+    assert_eq!(
+        view_state.detail.global_quota_card_style,
+        QuotaCardStyle::Bar
+    );
+}
+
 // ── settings_capability 透传 ────────────────────────────
 
 #[test]

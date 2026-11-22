@@ -57,6 +57,19 @@ fn parse_persisted_step_pct(key: &str, raw: serde_json::Value) -> Option<u8> {
     step
 }
 
+fn parse_persisted_quota_card_style(
+    key: &str,
+    raw: serde_json::Value,
+) -> Option<crate::models::QuotaCardStyle> {
+    match serde_json::from_value::<crate::models::QuotaCardStyle>(raw) {
+        Ok(style) => Some(style),
+        Err(err) => {
+            log::warn!(target: "settings", "invalid quota card style override for {key}: {err}; ignoring");
+            None
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct PersistedQuotaRuleGroups {
@@ -123,6 +136,9 @@ struct PersistedProviderConfig {
     quota_usage_steps: HashMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     quota_threshold_overrides: HashMap<String, PersistedQuotaRuleGroups>,
+    // 值先保留为 Value 再逐条解析：手改 JSON 的非法条目只丢弃该条，不拖垮整个文件
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    quota_card_style_overrides: HashMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     history_retention_days: HashMap<String, u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,6 +187,13 @@ impl PersistedProviderConfig {
                 keep
             })
             .collect();
+        let quota_card_style_overrides = self
+            .quota_card_style_overrides
+            .into_iter()
+            .filter_map(|(key, raw)| {
+                parse_persisted_quota_card_style(&key, raw).map(|style| (key, style))
+            })
+            .collect();
         let mut config = ProviderConfig {
             credentials: self.credentials,
             provider_layout: layout,
@@ -178,6 +201,7 @@ impl PersistedProviderConfig {
             primary_quotas: self.primary_quotas,
             quota_usage_steps,
             quota_threshold_overrides,
+            quota_card_style_overrides,
             history_retention_days,
             accounts: crate::models::normalize_accounts(self.accounts),
         };
@@ -296,6 +320,12 @@ impl From<&AppSettings> for PersistedAppSettingsV1 {
                             PersistedQuotaRuleGroups::from_overrides(overrides),
                         )
                     })
+                    .collect(),
+                quota_card_style_overrides: value
+                    .provider
+                    .quota_card_style_overrides
+                    .iter()
+                    .map(|(key, style)| (key.clone(), serde_json::json!(style)))
                     .collect(),
                 provider_layout: Some(value.provider.provider_layout.clone()),
                 history_retention_days: value.provider.history_retention_days.clone(),
@@ -477,13 +507,14 @@ const LEGACY_PROVIDER_FIELDS: [&str; 3] =
 /// 该清单必须与 [`PersistedProviderConfig`] 的序列化键保持一致——漏登记新字段时，
 /// 通用未知字段合并会把用户已删除的旧条目"复活"。一致性由
 /// `current_fields_match_serialized_provider_config_keys` 守卫测试锁定。
-const CURRENT_PROVIDER_FIELDS: [&str; 8] = [
+const CURRENT_PROVIDER_FIELDS: [&str; 9] = [
     "credentials",
     "hidden_quotas",
     "primary_quotas",
     "provider_layout",
     "quota_usage_steps",
     "quota_threshold_overrides",
+    "quota_card_style_overrides",
     "history_retention_days",
     "accounts",
 ];
@@ -1403,6 +1434,129 @@ mod tests {
     }
 
     #[test]
+    fn quota_card_style_override_round_trip() {
+        use crate::models::{ProviderId, ProviderKind, QuotaCardStyle};
+
+        let (_dir, path) = temp_settings_path();
+        let mut settings = AppSettings::default();
+        settings.provider.set_quota_card_style_override(
+            &ProviderId::BuiltIn(ProviderKind::Claude),
+            Some(QuotaCardStyle::Compact),
+        );
+        settings.provider.set_quota_card_style_override(
+            &ProviderId::Custom("myai:cli".to_string()),
+            Some(QuotaCardStyle::Ring),
+        );
+
+        save_to(&settings, &path).unwrap();
+        let loaded = load_from(&path).unwrap();
+
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Claude)),
+            Some(QuotaCardStyle::Compact)
+        );
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::Custom("myai:cli".to_string())),
+            Some(QuotaCardStyle::Ring)
+        );
+        assert_eq!(
+            loaded.effective_quota_card_style(&ProviderId::BuiltIn(ProviderKind::Claude)),
+            QuotaCardStyle::Compact
+        );
+        assert_eq!(
+            loaded.effective_quota_card_style(&ProviderId::BuiltIn(ProviderKind::Gemini)),
+            loaded.display.quota_card_style,
+            "无覆盖条目应跟随全局样式"
+        );
+    }
+
+    /// 手改 settings.json 写入非法样式值：逐条忽略，整文件不受影响。
+    #[test]
+    fn invalid_quota_card_style_entries_degrade_per_entry() {
+        use crate::models::{ProviderId, ProviderKind, QuotaCardStyle};
+
+        let (_dir, path) = temp_settings_path();
+        fs::write(
+            &path,
+            r#"{
+                "display": {"quota_card_style": "Bar"},
+                "provider": {
+                    "quota_card_style_overrides": {
+                        "claude": "Compact",
+                        "kiro": "nonexistent",
+                        "amp": 42
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let loaded = load_from(&path).expect("非法样式条目不应让整个设置文件加载失败");
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Claude)),
+            Some(QuotaCardStyle::Compact)
+        );
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Kiro)),
+            None,
+            "未知样式字符串应被忽略（跟随全局）"
+        );
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Amp)),
+            None,
+            "非字符串条目应被忽略（跟随全局）"
+        );
+        assert_eq!(loaded.display.quota_card_style, QuotaCardStyle::Bar);
+    }
+
+    #[test]
+    fn save_removes_cleared_quota_card_style_override() {
+        use crate::models::{ProviderId, ProviderKind, QuotaCardStyle};
+
+        let (_dir, path) = temp_settings_path();
+        let mut settings = AppSettings::default();
+        settings.provider.set_quota_card_style_override(
+            &ProviderId::BuiltIn(ProviderKind::Claude),
+            Some(QuotaCardStyle::Compact),
+        );
+        save_to(&settings, &path).unwrap();
+
+        settings
+            .provider
+            .set_quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Claude), None);
+        save_to(&settings, &path).unwrap();
+
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(
+            saved["provider"]
+                .get("quota_card_style_overrides")
+                .is_none()
+                || saved["provider"]["quota_card_style_overrides"]
+                    .as_object()
+                    .is_some_and(|map| map.is_empty()),
+            "清空后的 quota_card_style_overrides 不应残留旧覆盖"
+        );
+
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(
+            loaded
+                .provider
+                .quota_card_style_override(&ProviderId::BuiltIn(ProviderKind::Claude)),
+            None
+        );
+    }
+
+    #[test]
     fn missing_quota_section_uses_per_unit_defaults() {
         let (_dir, path) = temp_settings_path();
         fs::write(&path, r#"{"provider":{"provider_layout":[]}}"#).unwrap();
@@ -1697,6 +1851,10 @@ mod tests {
             quota_threshold_overrides: HashMap::from([(
                 "p".to_string(),
                 PersistedQuotaRuleGroups::default(),
+            )]),
+            quota_card_style_overrides: HashMap::from([(
+                "p".to_string(),
+                serde_json::json!("Compact"),
             )]),
             history_retention_days: HashMap::from([("p".to_string(), 30)]),
             accounts: vec![ProviderAccount {

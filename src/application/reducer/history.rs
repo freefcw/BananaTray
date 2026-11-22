@@ -204,6 +204,7 @@ pub(super) fn toggle_history_retention_dropdown(
     effects.push(ContextEffect::Render.into());
 }
 
+/// Provider 详情「历史保留」覆盖下拉开合（额度样式在另一子页签，切换子页签时会统一关闭）。
 pub(super) fn toggle_provider_history_retention_dropdown(
     session: &mut AppSession,
     effects: &mut Vec<AppEffect>,

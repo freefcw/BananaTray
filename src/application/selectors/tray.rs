@@ -156,7 +156,7 @@ pub fn provider_detail_view_state(
 
     let body = provider_body_view_state(&session.settings, session.nav.generation, &provider);
 
-    let quota_card_style = session.settings.display.quota_card_style;
+    let quota_card_style = session.settings.effective_quota_card_style(id);
 
     let history_charts = if matches!(
         quota_card_style,

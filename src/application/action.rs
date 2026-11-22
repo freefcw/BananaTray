@@ -30,6 +30,7 @@ pub enum AppAction {
     ToggleCadenceDropdown,
     ToggleHistoryRetentionDropdown,
     ToggleProviderHistoryRetentionDropdown,
+    ToggleProviderQuotaCardStyleDropdown,
     SetHistoryRange(HistoryRange),
     BeginClearProviderHistory,
     CancelClearProviderHistory,
@@ -234,6 +235,7 @@ impl AppAction {
             | Self::ToggleCadenceDropdown
             | Self::ToggleHistoryRetentionDropdown
             | Self::ToggleProviderHistoryRetentionDropdown
+            | Self::ToggleProviderQuotaCardStyleDropdown
             | Self::SetHistoryRange(_)
             | Self::BeginClearProviderHistory
             | Self::CancelClearProviderHistory
@@ -351,6 +353,11 @@ pub enum SettingChange {
     SetProviderQuotaUsageStep {
         provider_id: ProviderId,
         step_pct: Option<u8>,
+    },
+    /// Provider 级配额卡样式覆盖；`None` 表示恢复跟随全局。
+    SetProviderQuotaCardStyle {
+        provider_id: ProviderId,
+        style: Option<QuotaCardStyle>,
     },
     SetGlobalQuotaThresholds {
         unit: QuotaThresholdUnit,

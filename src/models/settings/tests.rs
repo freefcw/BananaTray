@@ -890,3 +890,80 @@ fn remove_provider_references_clears_quota_threshold_overrides() {
         Some(currency_thresholds)
     );
 }
+
+#[test]
+fn quota_card_style_default_inherits_global() {
+    let settings = AppSettings::default();
+    let claude = builtin(ProviderKind::Claude);
+
+    assert_eq!(settings.provider.quota_card_style_override(&claude), None);
+    assert_eq!(
+        settings.effective_quota_card_style(&claude),
+        settings.display.quota_card_style
+    );
+}
+
+#[test]
+fn quota_card_style_override_wins_and_none_restores_inheritance() {
+    let mut settings = AppSettings::default();
+    let claude = builtin(ProviderKind::Claude);
+    settings.display.quota_card_style = QuotaCardStyle::Bar;
+
+    settings
+        .provider
+        .set_quota_card_style_override(&claude, Some(QuotaCardStyle::Compact));
+    assert_eq!(
+        settings.effective_quota_card_style(&claude),
+        QuotaCardStyle::Compact
+    );
+
+    settings
+        .provider
+        .set_quota_card_style_override(&claude, None);
+    assert_eq!(settings.provider.quota_card_style_override(&claude), None);
+    assert_eq!(
+        settings.effective_quota_card_style(&claude),
+        QuotaCardStyle::Bar
+    );
+    assert!(settings.provider.quota_card_style_overrides.is_empty());
+}
+
+#[test]
+fn quota_card_style_overrides_are_independent_per_provider() {
+    let mut config = ProviderConfig::default();
+    let claude = builtin(ProviderKind::Claude);
+    let custom = ProviderId::Custom("myai:cli".to_string());
+
+    config.set_quota_card_style_override(&claude, Some(QuotaCardStyle::Compact));
+    config.set_quota_card_style_override(&custom, Some(QuotaCardStyle::Ring));
+
+    assert_eq!(
+        config.quota_card_style_override(&claude),
+        Some(QuotaCardStyle::Compact)
+    );
+    assert_eq!(
+        config.quota_card_style_override(&custom),
+        Some(QuotaCardStyle::Ring)
+    );
+    assert_eq!(
+        config.quota_card_style_override(&builtin(ProviderKind::Gemini)),
+        None
+    );
+}
+
+#[test]
+fn remove_provider_references_clears_quota_card_style_override() {
+    let mut config = ProviderConfig::default();
+    let gone = ProviderId::Custom("gone:api".to_string());
+    let keep = ProviderId::Custom("keep:api".to_string());
+    config.set_quota_card_style_override(&gone, Some(QuotaCardStyle::Compact));
+    config.set_quota_card_style_override(&keep, Some(QuotaCardStyle::Ring));
+
+    config.remove_provider_references(&gone);
+
+    assert_eq!(config.quota_card_style_override(&gone), None);
+    assert_eq!(
+        config.quota_card_style_override(&keep),
+        Some(QuotaCardStyle::Ring)
+    );
+}

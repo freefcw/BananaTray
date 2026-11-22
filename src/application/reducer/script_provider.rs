@@ -23,6 +23,7 @@ pub(super) fn enter_add_script_provider(session: &mut AppSession, effects: &mut 
     session.settings_ui.modal = SettingsModalState::AddingScriptProvider;
     session.settings_ui.clear_script_provider_transient_state();
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 
@@ -166,6 +167,7 @@ pub(super) fn edit_script_provider(
 ) {
     session.settings_ui.clear_script_provider_transient_state();
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     session.settings_ui.modal = SettingsModalState::LoadingScriptProvider(provider_id.clone());
     effects.push(ScriptProviderEffect::LoadConfig { provider_id }.into());
     effects.push(ContextEffect::Render.into());
@@ -270,6 +272,7 @@ pub(super) fn confirm_delete_script_provider(
 ) {
     session.settings_ui.modal = SettingsModalState::ConfirmingDeleteScriptProvider;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 

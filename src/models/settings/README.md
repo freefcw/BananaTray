@@ -26,11 +26,12 @@ AppSettings
 - **`DisplaySettings`** - `theme` / `language` / `tray_icon_style` / `quota_display_mode` / `quota_card_style` / `quota_card_history_range` / `merge_history_charts` / `tray_popup` / 各 UI 开关。`quota_card_history_range` 决定托盘配额卡内嵌折线看近 24 小时还是配额当前周期；认不出周期的配额仍画近 24 小时，设置页不受影响。`quota_display_mode` 同时决定配额卡片和历史折线画剩余还是已用；纯余额没有已用，折线仍画剩余。默认剩余。`quota_card_style` 有线条 / 圆圈 / 迷你 / 双行 / 宽松 / 紧凑六种；后四种都不内嵌折线，`quota_card_history_range` 对它们无效——迷你卡给每条配额一张半高小卡，双行 / 宽松 / 紧凑把全部配额合成一张卡（行密度依次递减）。`merge_history_charts` 默认打开：设置页把单位和含义相同的历史折线画进同一张图；关掉后每条配额一张图。托盘不受这个开关影响。
 - **`LoggingSettings`** - `max_bytes` / `max_files`；日志轮转与启动清理阈值，默认 5 MiB × 4 份（磁盘硬上限约 25 MiB）。不在 UI 暴露，仅在 settings.json 持久化；`#[serde(default)]` 保证旧配置无需迁移。详见 `docs/logging.md`
 - **`QuotaRules`**（`AppSettings::quota`）— 全局额度状态/提醒阈值，按 `QuotaThresholdUnit` 分三组：百分比默认 50/20/10，货币默认 10/2/1，积分·额度默认 100/20/10（warning / critical / notify，全部为剩余值、inclusive `<=` 边界）。`AppSettings::effective_quota_rules(&ProviderId)` 叠加 Provider 覆盖后返回生效规则。
-- **`ProviderConfig`** — `credentials` / `provider_layout` / `hidden_quotas` / `primary_quotas` / `quota_usage_steps` / `quota_threshold_overrides`
+- **`ProviderConfig`** — `credentials` / `provider_layout` / `hidden_quotas` / `primary_quotas` / `quota_usage_steps` / `quota_threshold_overrides` / `quota_card_style_overrides`
   - `provider_layout` 是有序 Provider 偏好列表；数组顺序就是排序，每个 item 只保存稳定 `id`、`in_sidebar` 和 `enabled`
   - `in_sidebar: false` 的 item 保留在布局中，用于重新加入时恢复原位置；隐藏 Provider 始终为 disabled，启用 Provider 会自动将其加入 sidebar
   - `quota_usage_steps` 是 Provider 级用量步长覆盖（key = 稳定 `id_key`，无条目 = 跟随全局 `notification.quota_usage_step_pct`，显式 0 = 关闭该 Provider 的用量提醒）；`remove_provider_references()` 会一并清理
   - `quota_threshold_overrides` 是 Provider 级阈值覆盖（key = 稳定 `id_key`）：按单位整组覆盖，某单位为 `None` 即继承全局；值为 `Some` 即构成“自定义”身份，即使数值与全局相同也保留记录。`set_quota_threshold_override()` 传 `None` 清除该单位覆盖，三个单位全空时删除整条 entry；`remove_provider_references()` 会一并清理
+  - `quota_card_style_overrides` 是 Provider 级配额卡样式覆盖（key = 稳定 `id_key`）：无条目 = 跟随全局 `display.quota_card_style`，有条目 = 该 Provider 单独使用指定样式（Bar/Ring/Mini/TwoLine/Cozy/Compact）。`AppSettings::effective_quota_card_style()` 解析生效值；`remove_provider_references()` 会一并清理
   - Provider 名称、图标、能力和运行时状态均从 Provider descriptor / `ProviderStatus` 计算，不复制到 settings
   - 旧版 `enabled_providers` / `provider_order` / `sidebar_providers` 在 `settings_store` 加载边界一次性迁移；缺失字段与显式空数组语义不同。仅在 `enabled_providers` 中启用、未出现在 `sidebar_providers` 的项会保持 enabled 并补进 sidebar（旧 Overview / refresh 不要求 sidebar 成员资格）；不要改成按 sidebar 成员强制禁用，否则会静默停止监控
   - `is_enabled()` / `set_enabled()` / `is_in_sidebar()` / `add_to_sidebar()` / `remove_from_sidebar()` / `register_discovered_custom_providers()` / `quota_usage_step()` / `set_quota_usage_step()` / `effective_quota_usage_step()`
@@ -63,6 +64,8 @@ AppSettings
 用量步长提醒的 JSON 形状：`notification.quota_usage_step_pct`（缺省 0 = 关闭）是全局步长百分点；`provider.quota_usage_steps`（缺省 `{}`，空时省略序列化）是 `{ "<id_key>": <step_pct> }` 覆盖表，无条目表示跟随全局、显式 `0` 表示该 Provider 单独关闭。清除覆盖即删除对应 map 条目，保存时同步从磁盘移除。两处 step 值均按数字宽松解析：手改写入越界值 clamp 到 100、负数按 0（关闭）处理；覆盖表中的非数字条目只丢弃该条（跟随全局），不破坏文件中的其它配置。
 
 额度阈值的 JSON 形状：顶层 `quota` 节保存全局规则（`{"percentage"|"currency"|"amount": {"warning", "critical", "notify"}}`，全部字段必填）；`provider.quota_threshold_overrides` 是 `{ "<id_key>": {"percentage"?|...} }` 覆盖表。加载时缺失 section 或缺失单位组回落对应单位默认值；某单位组数值非法（非正数、非有限、顺序反转、百分比 warning > 100）只回落该单位，Provider 覆盖中非法的单位组按未覆盖处理（继承全局），不破坏其它配置。整组必须三字段齐全，不支持半组手写配置。全局与 Provider 覆盖在持久化层共用同一组字段形状（settings_store 内部的 `PersistedQuotaRuleGroups`）。
+
+配额卡样式的 JSON 形状：`provider.quota_card_style_overrides`（缺省 `{}`，空时省略序列化）是 `{ "<id_key>": "Bar"|"Ring"|"Mini"|"TwoLine"|"Cozy"|"Compact" }` 覆盖表，无条目表示跟随全局 `display.quota_card_style`。逐条宽松解析：非法字符串 / 非字符串条目只丢弃该条（跟随全局），不破坏文件中的其它配置；清除覆盖即删除对应 map 条目，保存时同步从磁盘移除。
 
 `system.global_hotkey` 持久化为 GPUI 可直接回读的字符串格式（如 macOS 上的 `cmd-shift-s`），
 设置页中则通过键捕获控件展示为用户友好的快捷键标签。runtime 仍兼容读取旧版展示格式

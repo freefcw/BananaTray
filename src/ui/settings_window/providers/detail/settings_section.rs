@@ -78,6 +78,7 @@ pub(super) fn render_settings_section(
             dispatcher,
             theme,
         ));
+        section = section.child(render_quota_card_style_card(detail, dispatcher, theme));
     }
 
     if detail.can_refresh || detail.show_quota_thresholds {
@@ -155,6 +156,76 @@ fn render_rules_card(
     }
 
     card
+}
+
+/// 「额度样式」覆盖卡：缺省跟随全局（下拉首项带出当前全局样式），
+/// 可单独设为线条 / 圆圈 / 小卡 / 双行 / 宽松 / 紧凑。
+fn render_quota_card_style_card(
+    detail: &SettingsProviderDetailViewState,
+    dispatcher: &DetailActionDispatcher,
+    theme: &Theme,
+) -> Div {
+    use crate::models::QuotaCardStyle as S;
+    use crate::ui::settings_window::components::quota_card_style_label as style_label;
+
+    let header = render_settings_card_header(
+        "src/icons/usage.svg",
+        t!("provider.quota_card_style.title").to_string(),
+        None,
+        t!("provider.quota_card_style.desc").to_string(),
+        theme,
+    );
+
+    let inherit_label = t!(
+        "provider.quota_card_style.inherit",
+        style = style_label(detail.global_quota_card_style)
+    )
+    .to_string();
+    let mut options: Vec<(String, Option<S>)> = vec![(inherit_label.clone(), None)];
+    for style in [S::Bar, S::Ring, S::Mini, S::TwoLine, S::Cozy, S::Compact] {
+        options.push((style_label(style), Some(style)));
+    }
+
+    // 触发按钮文案就是当前生效态：无覆盖显示「跟随全局（全局样式名）」。
+    let current_label = detail
+        .quota_card_style_override
+        .map(style_label)
+        .unwrap_or(inherit_label);
+
+    let provider_id = detail.id.clone();
+    let toggle = dispatcher.clone();
+    let select = dispatcher.clone();
+    let control = crate::ui::widgets::render_options_dropdown(
+        current_label,
+        crate::ui::widgets::OptionsMenu {
+            open: detail.quota_card_style_dropdown_open,
+            compact: false,
+        },
+        options,
+        &detail.quota_card_style_override,
+        theme,
+        move |_, window, cx| {
+            toggle.dispatch(AppAction::ToggleProviderQuotaCardStyleDropdown, window, cx);
+        },
+        move |style, window, cx| {
+            select.dispatch(
+                AppAction::UpdateSetting(SettingChange::SetProviderQuotaCardStyle {
+                    provider_id: provider_id.clone(),
+                    style,
+                }),
+                window,
+                cx,
+            );
+        },
+    );
+
+    render_settings_card(theme).child(header).child(
+        div()
+            .pt(px(14.0))
+            .border_t_1()
+            .border_color(theme.border.subtle)
+            .child(control),
+    )
 }
 
 struct PlaceholderText {

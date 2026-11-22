@@ -314,8 +314,14 @@ pub struct SettingsProviderDetailViewState {
     pub settings_capability: SettingsCapability,
     pub token_input: TokenInputDisplayState,
     pub quota_display_mode: QuotaDisplayMode,
-    /// 该 Provider 生效的配额卡样式。
+    /// 该 Provider 生效的配额卡样式（覆盖优先，否则跟随全局）。
     pub quota_card_style: QuotaCardStyle,
+    /// 该 Provider 显式设置的样式覆盖；`None` 表示跟随全局。
+    pub quota_card_style_override: Option<QuotaCardStyle>,
+    /// 全局配额卡样式（「显示」设置页），「跟随全局」标签展示用。
+    pub global_quota_card_style: QuotaCardStyle,
+    /// 「额度样式」覆盖下拉的开合状态。
+    pub quota_card_style_dropdown_open: bool,
     pub quota_usage_step_pct: Option<u8>,
     pub global_quota_usage_step_pct: u8,
     pub show_quota_thresholds: bool,

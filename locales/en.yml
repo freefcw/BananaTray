@@ -289,6 +289,9 @@ provider.quota_visibility.empty: "No quota items yet. They appear here after a s
 provider.quota_visibility.primary_badge: "Primary"
 provider.quota_visibility.set_primary: "Pin to collapsed overview"
 provider.quota_visibility.unset_primary: "Unpin from collapsed overview"
+provider.quota_card_style.title: "Quota style"
+provider.quota_card_style.desc: "Controls how quota cards for this provider render in the tray popup; defaults to the global style from the Display tab."
+provider.quota_card_style.inherit: "Inherit (%{style})"
 provider.quota_usage.title: "Usage reminders"
 
 # ── Provider panel (popup) ────────────────────────────────

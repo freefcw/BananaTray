@@ -140,7 +140,8 @@ pub struct DisplaySettings {
     /// 额度显示模式：剩余 or 已用
     #[serde(default)]
     pub quota_display_mode: QuotaDisplayMode,
-    /// 配额卡样式（线条 / 圆圈 / 迷你小卡 / 双行 / 宽松 / 紧凑）。
+    /// 配额卡全局默认样式（线条 / 圆圈 / 迷你小卡 / 双行 / 宽松 / 紧凑）；
+    /// 可被 `provider.quota_card_style_overrides` 按 Provider 单独覆盖。
     #[serde(default)]
     pub quota_card_style: QuotaCardStyle,
     /// 配额卡内嵌折线的时间范围：近 24 小时或配额自己的当前周期。
@@ -276,6 +277,8 @@ pub struct ProviderConfig {
     pub primary_quotas: HashMap<String, String>,
     pub quota_usage_steps: HashMap<String, u8>,
     pub quota_threshold_overrides: HashMap<String, QuotaRuleOverrides>,
+    /// 按 provider 覆盖的配额卡样式。缺项表示跟随全局 `display.quota_card_style`。
+    pub quota_card_style_overrides: HashMap<String, QuotaCardStyle>,
     /// 按 provider 覆盖的历史保留天数。缺项表示跟随全局。
     pub history_retention_days: HashMap<String, u16>,
     /// 额外账号实例（默认账号 = 本机登录态，隐式存在，不在此表）。
@@ -294,6 +297,7 @@ impl Default for ProviderConfig {
             primary_quotas: HashMap::new(),
             quota_usage_steps: HashMap::new(),
             quota_threshold_overrides: HashMap::new(),
+            quota_card_style_overrides: HashMap::new(),
             history_retention_days: HashMap::new(),
             accounts: Vec::new(),
         }
@@ -350,6 +354,7 @@ impl ProviderConfig {
         self.primary_quotas.remove(&key);
         self.quota_usage_steps.remove(&key);
         self.quota_threshold_overrides.remove(&key);
+        self.quota_card_style_overrides.remove(&key);
         self.history_retention_days.remove(&key);
         self.accounts.retain(|account| account.id_key() != key);
     }
@@ -411,6 +416,28 @@ impl ProviderConfig {
     pub fn effective_quota_usage_step(&self, id: &ProviderId, global_step: u8) -> u8 {
         self.quota_usage_step(id)
             .unwrap_or_else(|| global_step.min(100))
+    }
+
+    /// Provider 的配额卡样式覆盖；`None` 表示跟随全局。
+    pub fn quota_card_style_override(&self, id: &ProviderId) -> Option<QuotaCardStyle> {
+        self.quota_card_style_overrides.get(&id.id_key()).copied()
+    }
+
+    /// `None` 表示删除覆盖，重新跟随全局。
+    pub fn set_quota_card_style_override(
+        &mut self,
+        id: &ProviderId,
+        style: Option<QuotaCardStyle>,
+    ) {
+        let key = id.id_key();
+        match style {
+            Some(style) => {
+                self.quota_card_style_overrides.insert(key, style);
+            }
+            None => {
+                self.quota_card_style_overrides.remove(&key);
+            }
+        }
     }
 
     pub fn quota_threshold_override(
@@ -728,6 +755,13 @@ impl AppSettings {
         self.provider
             .history_retention_days(id)
             .unwrap_or(self.history.retention_days)
+    }
+
+    /// Provider 生效的配额卡样式：覆盖优先，否则跟随全局 `display.quota_card_style`。
+    pub fn effective_quota_card_style(&self, id: &ProviderId) -> QuotaCardStyle {
+        self.provider
+            .quota_card_style_override(id)
+            .unwrap_or(self.display.quota_card_style)
     }
 }
 

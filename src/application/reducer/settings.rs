@@ -24,6 +24,7 @@ pub(super) fn select_nav_tab(
 pub(super) fn settings_window_opened(session: &mut AppSession, effects: &mut Vec<AppEffect>) {
     session.settings_ui.token_input_query.window_open = true;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 
@@ -53,6 +54,7 @@ pub(super) fn set_settings_tab(
 ) {
     session.settings_ui.active_tab = tab;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     // 历史清空确认画在某一个标签上。切走后按钮消失，但确认还挂着会挡住另一个清空。
     // NewAPI / 脚本表单和删除确认仍留在 Providers，切回来可以继续。
     if session.settings_ui.modal.is_adding_provider()
@@ -72,6 +74,16 @@ pub(super) fn toggle_cadence_dropdown(session: &mut AppSession, effects: &mut Ve
     if session.settings_ui.cadence_dropdown_open {
         session.settings_ui.history_retention_dropdown_open = false;
     }
+    effects.push(ContextEffect::Render.into());
+}
+
+/// Provider 详情「额度样式」覆盖下拉开合（历史保留时长在另一子页签，切换子页签时会统一关闭）。
+pub(super) fn toggle_provider_quota_card_style_dropdown(
+    session: &mut AppSession,
+    effects: &mut Vec<AppEffect>,
+) {
+    session.settings_ui.provider_quota_card_style_dropdown_open =
+        !session.settings_ui.provider_quota_card_style_dropdown_open;
     effects.push(ContextEffect::Render.into());
 }
 
@@ -282,6 +294,13 @@ pub(super) fn apply_setting_change(
                 session.alert_engine.reset_usage(&provider_id);
             }
         }
+        SettingChange::SetProviderQuotaCardStyle { provider_id, style } => {
+            session
+                .settings
+                .provider
+                .set_quota_card_style_override(&provider_id, style);
+            session.settings_ui.provider_quota_card_style_dropdown_open = false;
+        }
         SettingChange::SetGlobalQuotaThresholds { unit, thresholds } => {
             if thresholds.validate(unit).is_err() {
                 return;
@@ -373,6 +392,7 @@ pub(super) fn open_settings(
     now_ms: i64,
     effects: &mut Vec<AppEffect>,
 ) {
+    session.settings_ui.close_dropdowns();
     if let Some(id) = provider {
         session.settings_ui.selected_provider = id;
         session.settings_ui.active_tab = SettingsTab::Providers;

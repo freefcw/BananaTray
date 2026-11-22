@@ -25,7 +25,7 @@ pub(super) fn select_settings_provider(
     }
     session.settings_ui.selected_provider = id;
     session.settings_ui.token_editing_provider = None;
-    session.settings_ui.provider_history_retention_dropdown_open = false;
+    session.settings_ui.close_dropdowns();
     // 侧栏点选总是归位到配置子页签，避免把上一个服务商的「用量与历史」带到下一个
     session.settings_ui.provider_detail_tab = ProviderDetailTab::Settings;
     // 点选已有服务商时退出 picker / 取消正在确认中的二次状态
@@ -43,7 +43,7 @@ pub(super) fn set_provider_detail_tab(
     }
     session.settings_ui.provider_detail_tab = tab;
     session.settings_ui.token_editing_provider = None;
-    session.settings_ui.provider_history_retention_dropdown_open = false;
+    session.settings_ui.close_dropdowns();
     if matches!(
         session.settings_ui.modal,
         SettingsModalState::ConfirmingClearProviderHistory
@@ -174,6 +174,7 @@ pub(super) fn enter_add_provider(session: &mut AppSession, effects: &mut Vec<App
     // 进入 picker 自动覆盖其他模态（含 NewAPI / 脚本表单和正在确认的二次态）
     session.settings_ui.modal = SettingsModalState::AddingProvider;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 
@@ -198,6 +199,7 @@ pub(super) fn add_provider_to_sidebar(
     session.settings_ui.selected_provider = id;
     session.settings_ui.provider_detail_tab = ProviderDetailTab::Settings;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     super::history::begin_history_load(session, now_ms, effects);
     effects.push(ContextEffect::Render.into());
 }
@@ -234,12 +236,14 @@ pub(super) fn remove_provider_from_sidebar(
         effects.push(RefreshEffect::SendRequest(build_config_sync_request(session)).into());
     }
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 
 pub(super) fn confirm_remove_provider(session: &mut AppSession, effects: &mut Vec<AppEffect>) {
     session.settings_ui.modal = SettingsModalState::ConfirmingRemoveProvider;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 

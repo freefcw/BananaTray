@@ -88,6 +88,9 @@ pub fn reduce_at(
         AppAction::ToggleProviderHistoryRetentionDropdown => {
             history::toggle_provider_history_retention_dropdown(session, &mut effects)
         }
+        AppAction::ToggleProviderQuotaCardStyleDropdown => {
+            settings::toggle_provider_quota_card_style_dropdown(session, &mut effects)
+        }
         AppAction::SetHistoryRange(range) => {
             history::set_history_range(session, range, time.wall_ms, &mut effects)
         }

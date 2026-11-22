@@ -84,6 +84,7 @@ pub(super) fn sync_query(
 
 pub(super) fn window_closed(session: &mut AppSession) {
     session.settings_ui.token_input_query.window_open = false;
+    session.settings_ui.close_dropdowns();
 }
 
 pub(super) fn apply_resolved(

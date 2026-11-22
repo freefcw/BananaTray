@@ -289,6 +289,9 @@ provider.quota_visibility.empty: "暂无配额项。刷新成功后会出现在�
 provider.quota_visibility.primary_badge: "主额度"
 provider.quota_visibility.set_primary: "设为总览主额度"
 provider.quota_visibility.unset_primary: "取消总览主额度"
+provider.quota_card_style.title: "额度样式"
+provider.quota_card_style.desc: "控制托盘弹窗中此服务商配额卡的展示样式，缺省跟随「显示」页的全局样式。"
+provider.quota_card_style.inherit: "跟随全局（%{style}）"
 provider.quota_usage.title: "用量提醒"
 
 # ── 服务商面板（弹出窗口）────────────────────────────────

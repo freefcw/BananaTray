@@ -537,6 +537,43 @@ fn popup_height_compact_refreshing_reserves_card_slot() {
     assert!(expected >= PopupLayout::FIXED_HEIGHT + PopupLayout::CARD_HEIGHT);
 }
 
+/// Provider 级样式覆盖影响 popup 高度：覆盖为紧凑时按合并卡算，
+/// 全局样式仍作用于没有覆盖的 provider。
+#[test]
+fn popup_height_uses_provider_card_style_override() {
+    use crate::models::QuotaCardStyle;
+
+    let mut store = make_store(&[ProviderKind::Claude, ProviderKind::Gemini]);
+    for provider in &mut store.providers {
+        provider.quotas = vec![
+            QuotaInfo::new("Session", 50.0, 100.0),
+            QuotaInfo::new("Weekly", 20.0, 100.0),
+        ];
+    }
+    // Gemini 多一条配额，让 Bar 原始高度越过 MIN_HEIGHT 钳位。
+    store.providers[1]
+        .quotas
+        .push(QuotaInfo::new("Extra", 30.0, 100.0));
+    let mut settings = make_settings(&[ProviderKind::Claude, ProviderKind::Gemini]);
+    settings.display.quota_card_style = QuotaCardStyle::Bar;
+    settings
+        .provider
+        .set_quota_card_style_override(&pid(ProviderKind::Claude), Some(QuotaCardStyle::Compact));
+    let mut session = AppSession::new(settings, store.providers);
+
+    // 覆盖为紧凑的 Claude：两行合并卡。
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+    let expected_compact =
+        crate::models::compute_popup_height_detailed(2, true, false, QuotaCardStyle::Compact);
+    assert_eq!(session.popup_height(), expected_compact);
+
+    // 无覆盖的 Gemini：仍按全局 Bar 三张大卡。
+    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Gemini));
+    let expected_bar =
+        crate::models::compute_popup_height_detailed(3, true, false, QuotaCardStyle::Bar);
+    assert_eq!(session.popup_height(), expected_bar);
+}
+
 /// 当合并卡 / 迷你卡在非刷新态已达到或超过 `CARD_HEIGHT` 时，刷新中保持原有高度，
 /// 不在刷新瞬间先缩回 `129px` 再弹回。
 #[test]

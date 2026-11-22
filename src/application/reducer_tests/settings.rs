@@ -3,7 +3,9 @@ use crate::application::{
     reduce, AppAction, AppEffect, CommonEffect, ContextEffect, GlobalHotkeyError,
     NotificationEffect, RefreshEffect, SettingChange, SettingsEffect, TrayIconRequest,
 };
-use crate::models::{NavTab, ProviderKind, QuotaCardHistoryRange, QuotaCardStyle, RefreshData};
+use crate::models::{
+    NavTab, ProviderId, ProviderKind, QuotaCardHistoryRange, QuotaCardStyle, RefreshData,
+};
 use crate::refresh::{RefreshEvent, RefreshOutcome, RefreshResult};
 
 // ── Cadence Dropdown ────────────────────────────────
@@ -543,6 +545,184 @@ fn set_quota_card_style_persists() {
         AppEffect::Common(CommonEffect::Settings(SettingsEffect::PersistSettings))
     )));
     assert!(has_render(&effects));
+}
+
+#[test]
+fn set_provider_quota_card_style_sets_and_clears_override() {
+    let mut session = make_session();
+    let claude = ProviderId::BuiltIn(ProviderKind::Claude);
+    assert_eq!(
+        session.settings.provider.quota_card_style_override(&claude),
+        None
+    );
+
+    let effects = reduce(
+        &mut session,
+        AppAction::UpdateSetting(SettingChange::SetProviderQuotaCardStyle {
+            provider_id: claude.clone(),
+            style: Some(QuotaCardStyle::Compact),
+        }),
+    );
+
+    assert_eq!(
+        session.settings.provider.quota_card_style_override(&claude),
+        Some(QuotaCardStyle::Compact)
+    );
+    assert_eq!(
+        session.settings.effective_quota_card_style(&claude),
+        QuotaCardStyle::Compact
+    );
+    assert!(has_effect(&effects, |e| matches!(
+        e,
+        AppEffect::Common(CommonEffect::Settings(SettingsEffect::PersistSettings))
+    )));
+    assert!(has_render(&effects));
+
+    reduce(
+        &mut session,
+        AppAction::UpdateSetting(SettingChange::SetProviderQuotaCardStyle {
+            provider_id: claude.clone(),
+            style: None,
+        }),
+    );
+    assert_eq!(
+        session.settings.provider.quota_card_style_override(&claude),
+        None
+    );
+    assert_eq!(
+        session.settings.effective_quota_card_style(&claude),
+        session.settings.display.quota_card_style
+    );
+}
+
+#[test]
+fn provider_quota_card_style_dropdown_closes_on_navigation_and_window_transitions() {
+    use crate::application::{ProviderDetailTab, SettingsTab};
+
+    let transitions: Vec<(&str, Box<dyn Fn(&mut crate::application::AppSession)>)> = vec![
+        (
+            "SetSettingsTab",
+            Box::new(|s| {
+                reduce(s, AppAction::SetSettingsTab(SettingsTab::Display));
+            }),
+        ),
+        (
+            "SettingsWindowOpened",
+            Box::new(|s| {
+                reduce(s, AppAction::SettingsWindowOpened);
+            }),
+        ),
+        (
+            "SettingsWindowClosed",
+            Box::new(|s| {
+                reduce(s, AppAction::SettingsWindowClosed);
+            }),
+        ),
+        (
+            "OpenSettings",
+            Box::new(|s| {
+                reduce(
+                    s,
+                    AppAction::OpenSettings {
+                        provider: Some(pid(ProviderKind::Gemini)),
+                    },
+                );
+            }),
+        ),
+        (
+            "SelectSettingsProvider",
+            Box::new(|s| {
+                reduce(
+                    s,
+                    AppAction::SelectSettingsProvider(pid(ProviderKind::Gemini)),
+                );
+            }),
+        ),
+        (
+            "SetProviderDetailTab",
+            Box::new(|s| {
+                reduce(
+                    s,
+                    AppAction::SetProviderDetailTab(ProviderDetailTab::UsageHistory),
+                );
+            }),
+        ),
+        (
+            "EnterAddProvider",
+            Box::new(|s| {
+                reduce(s, AppAction::EnterAddProvider);
+            }),
+        ),
+        (
+            "AddProviderToSidebar",
+            Box::new(|s| {
+                reduce(
+                    s,
+                    AppAction::AddProviderToSidebar(pid(ProviderKind::Gemini)),
+                );
+            }),
+        ),
+        (
+            "RemoveProviderFromSidebar",
+            Box::new(|s| {
+                reduce(
+                    s,
+                    AppAction::RemoveProviderFromSidebar(pid(ProviderKind::Claude)),
+                );
+            }),
+        ),
+        (
+            "ConfirmRemoveProvider",
+            Box::new(|s| {
+                reduce(s, AppAction::ConfirmRemoveProvider);
+            }),
+        ),
+        (
+            "EnterAddNewApi",
+            Box::new(|s| {
+                reduce(s, AppAction::EnterAddNewApi);
+            }),
+        ),
+        (
+            "EnterAddScriptProvider",
+            Box::new(|s| {
+                reduce(s, AppAction::EnterAddScriptProvider);
+            }),
+        ),
+    ];
+
+    let mut session = make_session();
+    let effects = reduce(
+        &mut session,
+        AppAction::ToggleProviderQuotaCardStyleDropdown,
+    );
+    assert!(session.settings_ui.provider_quota_card_style_dropdown_open);
+    assert!(has_render(&effects));
+
+    reduce(
+        &mut session,
+        AppAction::ToggleProviderQuotaCardStyleDropdown,
+    );
+    assert!(!session.settings_ui.provider_quota_card_style_dropdown_open);
+
+    for (name, trigger) in transitions {
+        let mut session = make_session();
+        session.settings_ui.cadence_dropdown_open = true;
+        session.settings_ui.history_retention_dropdown_open = true;
+        session.settings_ui.provider_history_retention_dropdown_open = true;
+        session.settings_ui.provider_quota_card_style_dropdown_open = true;
+        trigger(&mut session);
+        assert!(
+            !session.settings_ui.provider_quota_card_style_dropdown_open,
+            "{name} 应关闭样式覆盖下拉"
+        );
+        assert!(
+            !session.settings_ui.cadence_dropdown_open
+                && !session.settings_ui.history_retention_dropdown_open
+                && !session.settings_ui.provider_history_retention_dropdown_open,
+            "{name} 应一并关闭其余下拉"
+        );
+    }
 }
 
 #[test]

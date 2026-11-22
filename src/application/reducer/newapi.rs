@@ -19,6 +19,7 @@ pub(super) fn enter_add_newapi(session: &mut AppSession, effects: &mut Vec<AppEf
     // 进入新增表单时直接覆盖其他模态（picker / 旧的编辑回填 / 脚本表单）
     session.settings_ui.modal = SettingsModalState::AddingNewApi;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 
@@ -201,6 +202,7 @@ pub(super) fn edit_newapi(
     // 磁盘 I/O 委托给 runtime effect handler，保持 reducer 纯函数
     // 切到 NewAPI 编辑面板时，token 编辑上下文需要结束。
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     session.settings_ui.modal = SettingsModalState::LoadingNewApi(provider_id.clone());
     effects.push(NewApiEffect::LoadConfig { provider_id }.into());
     effects.push(ContextEffect::Render.into());
@@ -232,6 +234,7 @@ pub(super) fn delete_newapi(
 pub(super) fn confirm_delete_newapi(session: &mut AppSession, effects: &mut Vec<AppEffect>) {
     session.settings_ui.modal = SettingsModalState::ConfirmingDeleteNewApi;
     session.settings_ui.token_editing_provider = None;
+    session.settings_ui.close_dropdowns();
     effects.push(ContextEffect::Render.into());
 }
 

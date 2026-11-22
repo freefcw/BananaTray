@@ -290,7 +290,7 @@ impl AppSession {
         }
         let base = compute_popup_height(&self.nav, &self.provider_store, &self.settings);
         let extra = popup_embedded_history_extra(self);
-        let style = self.settings.display.quota_card_style;
+        let style = self.settings.effective_quota_card_style(id);
         (base + extra).clamp(
             crate::models::PopupLayout::min_height_for_style(style),
             crate::models::PopupLayout::MAX_HEIGHT,
@@ -432,6 +432,7 @@ fn build_initial_settings_ui_state(
         cadence_dropdown_open: false,
         history_retention_dropdown_open: false,
         provider_history_retention_dropdown_open: false,
+        provider_quota_card_style_dropdown_open: false,
         token_editing_provider: None,
         token_input_query: TokenInputQueryState::default(),
         modal: SettingsModalState::Idle,
@@ -562,6 +563,8 @@ pub struct SettingsUiState {
     pub cadence_dropdown_open: bool,
     pub history_retention_dropdown_open: bool,
     pub provider_history_retention_dropdown_open: bool,
+    /// Provider 详情「额度样式」覆盖下拉的开合状态。
+    pub provider_quota_card_style_dropdown_open: bool,
     /// 正在编辑 Token 的 Provider ID（None = 未编辑）
     pub token_editing_provider: Option<ProviderId>,
     pub token_input_query: TokenInputQueryState,
@@ -669,6 +672,14 @@ impl SettingsUiState {
         }
         self.pending_custom_provider_delete = None;
         true
+    }
+
+    /// 统一收口设置页所有下拉菜单的展开态，供切 Tab / 开关窗 / 切换或增删 Provider 时调用。
+    pub fn close_dropdowns(&mut self) {
+        self.cadence_dropdown_open = false;
+        self.history_retention_dropdown_open = false;
+        self.provider_history_retention_dropdown_open = false;
+        self.provider_quota_card_style_dropdown_open = false;
     }
 
     /// 清理脚本 Provider 测试流程的瞬时状态，不重置请求序号或其他设置页状态。
@@ -914,7 +925,7 @@ pub fn compute_popup_height(
         _ => nav.last_provider_id.clone(),
     };
     let provider = store.find_by_id(&id);
-    let card_style = settings.display.quota_card_style;
+    let card_style = settings.effective_quota_card_style(&id);
     // 传真实可见数；0（全部隐藏 / 无配额 / provider 缺失 / 矮卡样式的刷新
     // spinner）由高度模型统一解释为非配额卡页，所有样式都预留一张大卡位。
     let quota_count = provider
@@ -970,7 +981,7 @@ fn popup_embedded_history_extra(session: &AppSession) -> f32 {
     let NavTab::Provider(id) = &session.nav.active_tab else {
         return 0.0;
     };
-    let card_style = session.settings.display.quota_card_style;
+    let card_style = session.settings.effective_quota_card_style(id);
     // 只有 Bar / Ring 内嵌折线；合并卡与迷你卡一律不加高。
     if !matches!(card_style, QuotaCardStyle::Bar | QuotaCardStyle::Ring) {
         return 0.0;
