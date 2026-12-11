@@ -11,11 +11,12 @@ use crate::application::{AppAction, TokenInputDisplayState};
 use crate::models::{ProviderId, TokenEditMode, TokenInputCapability, TokenInputState};
 use crate::theme::Theme;
 use crate::ui::widgets::{render_action_button, ButtonSize, ButtonVariant};
-use fc_ui::components::input_state::wire_actions as wire_input_actions;
+use fc_ui::components::input_state::{
+    apply_field_semantics, input_field_semantics, wire_actions as wire_input_actions,
+};
 use gpui::{
     div, hsla, px, relative, AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
-    StatefulInteractiveElement, Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Styled, Window,
 };
 use rust_i18n::t;
 
@@ -39,39 +40,38 @@ impl RenderOnce for TokenInputBox {
         let is_focused = self.focus_handle.is_focused(window);
 
         let success = theme.status.success;
-        // 官方 wiring 自带 key_context / track_focus / 全部编辑 action，这里只做外壳样式
-        shared::apply_input_semantics(
-            wire_input_actions(&input_entity, window, cx),
-            shared::input_semantics(input_entity.read(cx), &self.label),
-        )
-        .aria_description(self.description)
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(14.0))
-        .py(px(10.0))
-        .h(px(40.0))
-        .rounded(px(8.0))
-        .bg(hsla(success.h, success.s, success.l, 0.15))
-        .border_1()
-        .border_color(if is_focused {
-            success
-        } else {
-            hsla(success.h, success.s, success.l, 0.35)
-        })
-        .text_color(success)
-        .on_mouse_down(MouseButton::Left, {
-            let handle = self.focus_handle.clone();
-            move |_, window, _| handle.focus(window)
-        })
-        .child(
-            div()
-                .flex_1()
-                .overflow_hidden()
-                .text_size(px(13.0))
-                .child(input_entity),
-        )
+        // 官方 wiring 自带 key_context / track_focus / 全部编辑 action，这里只做外壳样式。
+        // Password 的无障碍值始终使用掩码；provider 特定的说明随语义一并安装。
+        let mut semantics = input_field_semantics(input_entity.read(cx), Some(&self.label), false);
+        semantics.description = Some(self.description.into());
+        apply_field_semantics(wire_input_actions(&input_entity, window, cx), semantics)
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(14.0))
+            .py(px(10.0))
+            .h(px(40.0))
+            .rounded(px(8.0))
+            .bg(hsla(success.h, success.s, success.l, 0.15))
+            .border_1()
+            .border_color(if is_focused {
+                success
+            } else {
+                hsla(success.h, success.s, success.l, 0.35)
+            })
+            .text_color(success)
+            .on_mouse_down(MouseButton::Left, {
+                let handle = self.focus_handle.clone();
+                move |_, window, _| handle.focus(window)
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_size(px(13.0))
+                    .child(input_entity),
+            )
     }
 }
 

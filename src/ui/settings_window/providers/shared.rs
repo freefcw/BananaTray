@@ -1,12 +1,14 @@
 use crate::theme::{monospace_font_family, Theme};
 use fc_ui::components::input_state::{
-    wire_actions as wire_input_actions, InputState, InputType, ValidationCode, ValidationError,
+    apply_field_semantics, input_field_semantics, wire_actions as wire_input_actions, InputState,
+    ValidationCode, ValidationError,
 };
-use fc_ui::components::textarea_state::{wire_actions as wire_textarea_actions, TextareaState};
+use fc_ui::components::textarea_state::{
+    textarea_field_semantics, wire_actions as wire_textarea_actions, TextareaState,
+};
 use gpui::{
     div, hsla, px, relative, App, Div, Entity, FontWeight, Hsla, InteractiveElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Window,
+    MouseDownEvent, ParentElement, Pixels, Stateful, Styled, Window,
 };
 use rust_i18n::t;
 
@@ -241,74 +243,8 @@ pub(in crate::ui::settings_window) fn render_input_field(
     col
 }
 
-/// 自定义输入控件共用的 AccessKit 语义；由 state 与可见字段标签生成。
-pub(in crate::ui::settings_window) struct FormInputSemantics {
-    role: gpui::accesskit::Role,
-    label: SharedString,
-    value: SharedString,
-    placeholder: SharedString,
-    is_disabled: bool,
-    is_required: bool,
-    is_invalid: bool,
-}
-
-/// 与官方 Input 保持一致：密码值只暴露掩码，不把凭证原文写进无障碍树。
-pub(in crate::ui::settings_window) fn input_semantics(
-    state: &InputState,
-    label: &str,
-) -> FormInputSemantics {
-    let value = if state.masked {
-        "•".repeat(state.content.chars().count())
-    } else {
-        state.content.to_string()
-    };
-    FormInputSemantics {
-        role: if state.input_type == InputType::Password {
-            gpui::accesskit::Role::PasswordInput
-        } else {
-            gpui::accesskit::Role::TextInput
-        },
-        label: label.to_string().into(),
-        value: value.into(),
-        placeholder: state.placeholder.clone(),
-        is_disabled: state.disabled,
-        is_required: state.validation_rules.required,
-        is_invalid: state.validation_error.is_some(),
-    }
-}
-
-fn textarea_semantics(state: &TextareaState, label: &str) -> FormInputSemantics {
-    FormInputSemantics {
-        role: gpui::accesskit::Role::MultilineTextInput,
-        label: label.to_string().into(),
-        value: state.content.clone(),
-        placeholder: state.placeholder.clone(),
-        is_disabled: state.disabled,
-        is_required: state.validation_rules.required,
-        is_invalid: state.validation_error.is_some(),
-    }
-}
-
-pub(in crate::ui::settings_window) fn apply_input_semantics(
-    input: Stateful<Div>,
-    semantics: FormInputSemantics,
-) -> Stateful<Div> {
-    let input = input
-        .role(semantics.role)
-        .aria_label(semantics.label)
-        .aria_value(semantics.value)
-        .aria_placeholder(semantics.placeholder)
-        .aria_disabled(semantics.is_disabled)
-        .aria_required(semantics.is_required);
-    if semantics.is_invalid {
-        input.aria_invalid(gpui::accesskit::Invalid::True)
-    } else {
-        input
-    }
-}
-
 /// 不带标签的单行输入框外壳（聚焦高亮 + 完整键盘编辑），供自定义标签布局复用。
-/// 保留现有外壳样式与点击聚焦，键盘 wiring 与语义分别走官方 helper 和共享语义层。
+/// 保留现有外壳样式与点击聚焦，键盘 wiring 与 AccessKit 语义均走 fc-ui 官方 helper。
 pub(in crate::ui::settings_window) fn render_input_box(
     is_focused: bool,
     has_error: bool,
@@ -320,8 +256,8 @@ pub(in crate::ui::settings_window) fn render_input_box(
 ) -> Stateful<Div> {
     let state = input_entity.read(cx);
     let focus_handle = state.focus_handle(cx);
-    let semantics = input_semantics(state, label);
-    apply_input_semantics(wire_input_actions(input_entity, window, cx), semantics)
+    let semantics = input_field_semantics(state, Some(label), has_error);
+    apply_field_semantics(wire_input_actions(input_entity, window, cx), semantics)
         .w_full()
         .flex()
         .items_center()
@@ -350,8 +286,13 @@ pub(super) fn render_textarea_field(
 ) -> Div {
     let has_error = field.error.is_some();
     // 官方 wiring 自带 key_context / track_focus / track_scroll / 点击聚焦 / 全部编辑 action
-    let semantics = textarea_semantics(textarea_entity.read(cx), field.label);
-    let textarea_div = apply_input_semantics(
+    let semantics = textarea_field_semantics(
+        textarea_entity.read(cx),
+        Some(field.label.into()),
+        None,
+        has_error,
+    );
+    let textarea_div = apply_field_semantics(
         wire_textarea_actions(textarea_entity, window, cx),
         semantics,
     )
@@ -390,8 +331,13 @@ pub(super) fn render_code_field(
     cx: &App,
 ) -> Div {
     let has_error = field.error.is_some();
-    let semantics = textarea_semantics(textarea_entity.read(cx), field.label);
-    let textarea_div = apply_input_semantics(
+    let semantics = textarea_field_semantics(
+        textarea_entity.read(cx),
+        Some(field.label.into()),
+        None,
+        has_error,
+    );
+    let textarea_div = apply_field_semantics(
         wire_textarea_actions(textarea_entity, window, cx),
         semantics,
     )
