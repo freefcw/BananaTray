@@ -1,5 +1,7 @@
 use crate::theme::{monospace_font_family, Theme};
-use fc_ui::components::input_state::{wire_actions as wire_input_actions, InputState, InputType};
+use fc_ui::components::input_state::{
+    wire_actions as wire_input_actions, InputState, InputType, ValidationCode, ValidationError,
+};
 use fc_ui::components::textarea_state::{wire_actions as wire_textarea_actions, TextareaState};
 use gpui::{
     div, hsla, px, relative, App, Div, Entity, FontWeight, Hsla, InteractiveElement, MouseButton,
@@ -137,16 +139,12 @@ pub(in crate::ui::settings_window) struct FormFieldSpec<'a> {
 
 /// 将 fc-ui state 校验错误映射为用户可见的本地化文案。
 ///
-/// fc-ui 内置规则（required / min_length 等）的错误 message 是硬编码英文，
-/// 这里按已知文案映射到 i18n key；`custom_validator` 返回的 message
-/// 在构造时已本地化，原样透传。fc-ui 未来改动内置文案时最坏情况是英文透出，
-/// 不会崩溃。
-fn localize_validation_message(message: &str) -> String {
-    // fc-ui validation::check_required_empty 的固定文案
-    if message == "This field is required" {
-        t!("common.validation.required").to_string()
-    } else {
-        message.to_string()
+/// 内置规则按稳定 `ValidationCode` 映射到 i18n key；`custom_validator` 返回的
+/// message 在构造时已本地化，原样透传。其他暂未提供翻译的规则保留上游文案。
+fn localize_validation_error(error: &ValidationError) -> String {
+    match error.code {
+        ValidationCode::Required => t!("common.validation.required").to_string(),
+        _ => error.message.to_string(),
     }
 }
 
@@ -159,7 +157,7 @@ pub(in crate::ui::settings_window) fn input_field_error(
         .read(cx)
         .validation_error
         .as_ref()
-        .map(|e| localize_validation_message(e.message.as_ref()))
+        .map(localize_validation_error)
 }
 
 /// 读取多行输入 state 的当前校验错误（已本地化）。
@@ -171,7 +169,7 @@ pub(in crate::ui::settings_window) fn textarea_field_error(
         .read(cx)
         .validation_error
         .as_ref()
-        .map(|e| localize_validation_message(e.message.as_ref()))
+        .map(localize_validation_error)
 }
 
 /// 字段下方的校验错误文案行。
@@ -525,31 +523,26 @@ pub(super) fn render_confirm_cancel_buttons(
 
 #[cfg(test)]
 mod tests {
-    use super::localize_validation_message;
+    use super::{localize_validation_error, ValidationCode, ValidationError};
     use crate::i18n::test_locale_guard;
 
-    /// fc-ui 内置 required 规则的错误文案映射到本地化 key；
-    /// 该映射按字面量匹配 fc-ui 源码里的固定英文 message。
+    /// fc-ui 内置 required 规则按稳定 code 映射到本地化 key，与上游英文文案解耦。
     #[test]
-    fn maps_fc_ui_required_message_to_localized_text() {
+    fn maps_fc_ui_required_code_to_localized_text() {
         let _guard = test_locale_guard("en");
-        assert_eq!(
-            localize_validation_message("This field is required"),
-            "This field is required."
-        );
+        let error = ValidationError::new(ValidationCode::Required, "upstream wording", None);
+        assert_eq!(localize_validation_error(&error), "This field is required.");
         rust_i18n::set_locale("zh-CN");
-        assert_eq!(
-            localize_validation_message("This field is required"),
-            "该字段为必填项。"
-        );
+        assert_eq!(localize_validation_error(&error), "该字段为必填项。");
     }
 
     /// custom_validator 的 message 构造时已本地化，原样透传。
     #[test]
     fn passes_custom_validator_messages_through() {
         let _guard = test_locale_guard("en");
+        let error = ValidationError::custom("Credit ratio must be a positive number.");
         assert_eq!(
-            localize_validation_message("Credit ratio must be a positive number."),
+            localize_validation_error(&error),
             "Credit ratio must be a positive number."
         );
     }

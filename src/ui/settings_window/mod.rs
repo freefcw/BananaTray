@@ -302,8 +302,8 @@ fn newapi_textarea(
     })
 }
 
-/// 必填字段的校验规则。错误文案由渲染层把 fc-ui 内置英文 message
-/// 映射为 `common.validation.required`（见 `providers::shared`）。
+/// 必填字段的校验规则。渲染层按 `ValidationCode::Required` 映射为
+/// `common.validation.required`，不依赖 fc-ui 内置英文 message（见 `providers::shared`）。
 fn required_rules() -> ValidationRules {
     ValidationRules {
         required: true,

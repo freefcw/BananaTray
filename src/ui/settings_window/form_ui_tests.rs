@@ -9,7 +9,7 @@ use super::quota_ui_tests::make_state;
 use super::{FormInputsCache, NewApiFormInputs, ScriptProviderFormInputs, SettingsView};
 use crate::application::{AppAction, FormIdentity};
 use crate::i18n::test_locale_guard;
-use fc_ui::components::input_state::InputState;
+use fc_ui::components::input_state::{InputState, ValidationCode};
 use fc_ui::components::textarea_state::TextareaState;
 use gpui::{
     div, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
@@ -58,19 +58,20 @@ fn input_error(entity: &Entity<InputState>, cx: &TestAppContext) -> Option<Strin
     })
 }
 
-fn textarea_error(entity: &Entity<TextareaState>, cx: &TestAppContext) -> Option<String> {
+fn input_error_code(entity: &Entity<InputState>, cx: &TestAppContext) -> Option<ValidationCode> {
     entity.read_with(cx, |state, _| {
-        state
-            .validation_error
-            .as_ref()
-            .map(|e| e.message.to_string())
+        state.validation_error.as_ref().map(|error| error.code)
     })
 }
 
-/// fc-ui 内置 required 规则的固定英文文案。渲染层依赖它做本地化映射
-/// （`providers::shared::localize_validation_message`），fc-ui 升级若改动
-/// 该文案，这里的断言会先失败，提醒同步映射表。
-const FC_UI_REQUIRED_MESSAGE: &str = "This field is required";
+fn textarea_error_code(
+    entity: &Entity<TextareaState>,
+    cx: &TestAppContext,
+) -> Option<ValidationCode> {
+    entity.read_with(cx, |state, _| {
+        state.validation_error.as_ref().map(|error| error.code)
+    })
+}
 
 enum FormA11yHarness {
     NewApi(Entity<SettingsView>),
@@ -254,12 +255,12 @@ fn script_form_empty_required_fields_block_collect_and_surface_errors(cx: &mut T
     });
 
     assert_eq!(
-        input_error(&inputs.name, cx).as_deref(),
-        Some(FC_UI_REQUIRED_MESSAGE)
+        input_error_code(&inputs.name, cx),
+        Some(ValidationCode::Required)
     );
     assert_eq!(
-        textarea_error(&inputs.script, cx).as_deref(),
-        Some(FC_UI_REQUIRED_MESSAGE)
+        textarea_error_code(&inputs.script, cx),
+        Some(ValidationCode::Required)
     );
     assert!(input_error(&inputs.interpreter, cx).is_none());
     assert!(input_error(&inputs.timeout, cx).is_none());
@@ -309,16 +310,16 @@ fn newapi_form_missing_required_blocks_submit_and_surfaces_field_errors(cx: &mut
     });
 
     assert_eq!(
-        input_error(&inputs.name, cx).as_deref(),
-        Some(FC_UI_REQUIRED_MESSAGE)
+        input_error_code(&inputs.name, cx),
+        Some(ValidationCode::Required)
     );
     assert_eq!(
-        input_error(&inputs.url, cx).as_deref(),
-        Some(FC_UI_REQUIRED_MESSAGE)
+        input_error_code(&inputs.url, cx),
+        Some(ValidationCode::Required)
     );
     assert_eq!(
-        textarea_error(&inputs.cookie, cx).as_deref(),
-        Some(FC_UI_REQUIRED_MESSAGE)
+        textarea_error_code(&inputs.cookie, cx),
+        Some(ValidationCode::Required)
     );
     // user_id / divisor 可留空
     assert!(input_error(&inputs.user_id, cx).is_none());
