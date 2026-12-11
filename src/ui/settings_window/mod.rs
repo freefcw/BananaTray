@@ -319,12 +319,9 @@ fn script_timeout_rules() -> ValidationRules {
             if crate::models::parse_script_timeout_secs(value).is_some() {
                 Ok(())
             } else {
-                Err(ValidationError {
-                    message: t!("script_provider.validation.invalid_timeout")
-                        .to_string()
-                        .into(),
-                    field_name: None,
-                })
+                Err(ValidationError::custom(
+                    t!("script_provider.validation.invalid_timeout").to_string(),
+                ))
             }
         })),
         ..Default::default()
@@ -337,9 +334,8 @@ fn newapi_divisor_rules() -> ValidationRules {
         custom_validator: Some(std::sync::Arc::new(|value: &str| {
             crate::models::parse_divisor_input(value)
                 .map(|_| ())
-                .map_err(|_| ValidationError {
-                    message: t!("newapi.validation.invalid_divisor").to_string().into(),
-                    field_name: None,
+                .map_err(|_| {
+                    ValidationError::custom(t!("newapi.validation.invalid_divisor").to_string())
                 })
         })),
         ..Default::default()
