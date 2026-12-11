@@ -599,7 +599,8 @@ fn set_provider_quota_card_style_sets_and_clears_override() {
 fn provider_quota_card_style_dropdown_closes_on_navigation_and_window_transitions() {
     use crate::application::{ProviderDetailTab, SettingsTab};
 
-    let transitions: Vec<(&str, Box<dyn Fn(&mut crate::application::AppSession)>)> = vec![
+    type SessionMutation = Box<dyn Fn(&mut crate::application::AppSession)>;
+    let transitions: Vec<(&str, SessionMutation)> = vec![
         (
             "SetSettingsTab",
             Box::new(|s| {

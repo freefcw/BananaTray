@@ -553,7 +553,9 @@ mod tests {
     fn compact_min_height_is_style_aware() {
         use crate::models::QuotaCardStyle;
 
-        assert!(PopupLayout::MIN_COMPACT_HEIGHT < PopupLayout::MIN_HEIGHT);
+        const {
+            assert!(PopupLayout::MIN_COMPACT_HEIGHT < PopupLayout::MIN_HEIGHT);
+        }
         assert_eq!(
             PopupLayout::min_height_for_style(QuotaCardStyle::Compact),
             PopupLayout::MIN_COMPACT_HEIGHT
