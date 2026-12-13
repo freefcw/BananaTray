@@ -1,4 +1,6 @@
-use super::shared::{render_input_field, render_textarea_field, FormFieldSpec};
+use super::shared::{
+    render_input_field, render_settings_card, render_textarea_field, FormFieldSpec,
+};
 use super::SettingsView;
 use crate::application::{AccountError, AccountFormViewState, AccountSubmission, AppAction};
 use crate::models::{AuthMethod, AuthSource, ProviderId, ProviderKind};
@@ -83,6 +85,121 @@ fn render_form_header(title: String, provider_name: String, theme: &Theme) -> Di
                 .text_color(theme.text.muted)
                 .child(provider_name),
         )
+}
+
+fn render_oauth_waiting_card(
+    auth_url: Option<&str>,
+    entity: Entity<SettingsView>,
+    theme: &Theme,
+) -> Div {
+    let mut actions = div().flex().justify_end().gap(px(8.0)).flex_wrap();
+    if let Some(url) = auth_url.map(ToOwned::to_owned) {
+        let copy_entity = entity.clone();
+        actions = actions.child(
+            render_action_button(
+                &t!("provider.accounts.oauth_copy_link"),
+                None,
+                ButtonVariant::Outlined,
+                ButtonSize::Compact,
+                theme,
+                move |_, _, cx| {
+                    let url = url.clone();
+                    copy_entity.update(cx, |view, cx| {
+                        runtime::dispatch_in_context(
+                            &view.state,
+                            AppAction::CopyToClipboard(url),
+                            cx,
+                        );
+                    })
+                },
+            )
+            .debug_selector(|| "oauth-copy-link".to_string()),
+        );
+    }
+    actions = actions.child(render_action_button(
+        &t!("common.cancel"),
+        None,
+        ButtonVariant::Subtle,
+        ButtonSize::Compact,
+        theme,
+        move |_, _, cx| {
+            entity.update(cx, |view, cx| {
+                runtime::dispatch_in_context(&view.state, AppAction::CancelOAuthLogin, cx);
+            })
+        },
+    ));
+
+    render_settings_card(theme)
+        .child(
+            div()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text.primary)
+                .child(t!("provider.accounts.oauth_waiting").to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .line_height(relative(1.4))
+                .text_color(theme.text.muted)
+                .child(t!("provider.accounts.oauth_waiting_hint").to_string()),
+        )
+        .child(actions)
+}
+
+fn render_oauth_browser_card(editing: bool, entity: Entity<SettingsView>, theme: &Theme) -> Div {
+    let description = if editing {
+        t!("provider.accounts.oauth_edit_help").to_string()
+    } else {
+        t!("provider.accounts.oauth_help").to_string()
+    };
+    let button_label = if editing {
+        t!("provider.accounts.oauth_reauth").to_string()
+    } else {
+        t!("provider.accounts.oauth_sign_in").to_string()
+    };
+    let button_variant = if editing {
+        ButtonVariant::Outlined
+    } else {
+        ButtonVariant::Primary
+    };
+
+    render_settings_card(theme)
+        .child(
+            div()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text.primary)
+                .child(t!("provider.accounts.oauth").to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .line_height(relative(1.4))
+                .text_color(theme.text.muted)
+                .child(description),
+        )
+        .child(div().flex().child(render_action_button(
+            &button_label,
+            None,
+            button_variant,
+            ButtonSize::Compact,
+            theme,
+            move |_, _, cx| {
+                entity.update(cx, |view, cx| {
+                    let label = view
+                        .account_inputs
+                        .as_ref()
+                        .map(|inputs| inputs.label.read(cx).content().trim().to_owned())
+                        .unwrap_or_default();
+                    runtime::dispatch_in_context(
+                        &view.state,
+                        AppAction::StartOAuthLogin { label },
+                        cx,
+                    );
+                })
+            },
+        )))
 }
 
 fn render_form_actions(
@@ -230,6 +347,12 @@ impl SettingsView {
                     .text_color(theme.text.muted)
                     .child(t!("provider.accounts.saving").to_string()),
             );
+        } else if form.oauth_login_waiting {
+            inner = inner.child(render_oauth_waiting_card(
+                form.oauth_login_url.as_deref(),
+                entity,
+                theme,
+            ));
         } else {
             let method = resolve_account_method(form);
             let errors = route_account_errors(form.error, method);
@@ -261,22 +384,24 @@ impl SettingsView {
                     } else {
                         t!("provider.accounts.cpa_import_help").to_string()
                     };
-                    inner = inner.child(render_textarea_field(
-                        FormFieldSpec {
-                            label: &t!("provider.accounts.cpa_import"),
-                            hint: Some(&cpa_hint),
-                            is_focused: oauth_import_input
-                                .read(cx)
-                                .focus_handle(cx)
-                                .is_focused(window),
-                            margin_top: px(0.0),
-                            error: errors.oauth_import,
-                        },
-                        &oauth_import_input,
-                        theme,
-                        window,
-                        cx,
-                    ));
+                    inner = inner
+                        .child(render_oauth_browser_card(editing, entity.clone(), theme))
+                        .child(render_textarea_field(
+                            FormFieldSpec {
+                                label: &t!("provider.accounts.cpa_import"),
+                                hint: Some(&cpa_hint),
+                                is_focused: oauth_import_input
+                                    .read(cx)
+                                    .focus_handle(cx)
+                                    .is_focused(window),
+                                margin_top: px(0.0),
+                                error: errors.oauth_import,
+                            },
+                            &oauth_import_input,
+                            theme,
+                            window,
+                            cx,
+                        ));
                 }
                 AuthMethod::Key => {
                     inner = inner.child(render_input_field(

@@ -353,6 +353,30 @@ fn account_form_error_marks_matching_field_invalid(cx: &mut TestAppContext) {
         )["aria"]["invalid"],
         "True"
     );
+
+    // OAuth 等待态含授权链接时可正常渲染（展示复制链接与取消按钮）。
+    let waiting_view = cx.new(|cx| SettingsView::new(make_state(), cx));
+    let (_, waiting_cx) = cx.add_window_view(move |_, _| {
+        FormA11yHarness::Account(
+            waiting_view,
+            AccountFormViewState {
+                kind: ProviderKind::Codex,
+                id: None,
+                provider_name: "Codex".into(),
+                label: String::new(),
+                source: None,
+                methods: vec![AuthMethod::OAuth],
+                has_token: false,
+                saving: false,
+                oauth_login_waiting: true,
+                oauth_login_url: Some("https://auth.openai.com/oauth/authorize?state=1".into()),
+                error: None,
+            },
+        )
+    });
+    let waiting_tree = a11y_tree(waiting_cx);
+    assert!(!waiting_tree.to_string().contains("Account name"));
+    assert!(waiting_cx.debug_bounds("oauth-copy-link").is_some());
 }
 
 #[gpui::test]
