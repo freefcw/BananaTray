@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub use app_state::AppState;
+pub(crate) use app_state::AppWorkers;
 pub(crate) use background_job::{
     BackgroundJobReceiver, BackgroundJobSender, CustomProviderJob, PersistentJobReceiver,
     PersistentJobSender, ScriptTestJob, WorkerResults,

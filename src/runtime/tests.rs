@@ -68,10 +68,12 @@ fn make_state() -> Rc<RefCell<AppState>> {
     let (clipboard_tx, _clipboard_rx) = BackgroundJobSender::channel(1);
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     seal_settings_writer(Rc::new(RefCell::new(AppState::new(
-        crate::refresh::RefreshWorker::detached(tx),
-        custom_provider_tx,
-        script_test_tx,
-        clipboard_tx,
+        AppWorkers {
+            refresh: crate::refresh::RefreshWorker::detached(tx),
+            custom_provider: custom_provider_tx,
+            script_test: script_test_tx,
+            clipboard: clipboard_tx,
+        },
         manager,
         AppSettings::default(),
         None,
@@ -89,10 +91,12 @@ fn make_state_with_background_receiver() -> (
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     (
         seal_settings_writer(Rc::new(RefCell::new(AppState::new(
-            crate::refresh::RefreshWorker::detached(tx),
-            custom_provider_tx,
-            script_test_tx,
-            clipboard_tx,
+            AppWorkers {
+                refresh: crate::refresh::RefreshWorker::detached(tx),
+                custom_provider: custom_provider_tx,
+                script_test: script_test_tx,
+                clipboard: clipboard_tx,
+            },
             manager,
             AppSettings::default(),
             None,
@@ -110,10 +114,12 @@ fn make_state_with_full_refresh_queue() -> Rc<RefCell<AppState>> {
     let (clipboard_tx, _clipboard_rx) = BackgroundJobSender::channel(1);
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     seal_settings_writer(Rc::new(RefCell::new(AppState::new(
-        crate::refresh::RefreshWorker::detached(tx),
-        custom_provider_tx,
-        script_test_tx,
-        clipboard_tx,
+        AppWorkers {
+            refresh: crate::refresh::RefreshWorker::detached(tx),
+            custom_provider: custom_provider_tx,
+            script_test: script_test_tx,
+            clipboard: clipboard_tx,
+        },
         manager,
         AppSettings::default(),
         None,
@@ -139,10 +145,12 @@ fn make_state_with_full_script_queue() -> Rc<RefCell<AppState>> {
         .expect("script queue should accept filler request");
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     seal_settings_writer(Rc::new(RefCell::new(AppState::new(
-        crate::refresh::RefreshWorker::detached(tx),
-        custom_provider_tx,
-        script_test_tx,
-        clipboard_tx,
+        AppWorkers {
+            refresh: crate::refresh::RefreshWorker::detached(tx),
+            custom_provider: custom_provider_tx,
+            script_test: script_test_tx,
+            clipboard: clipboard_tx,
+        },
         manager,
         AppSettings::default(),
         None,
@@ -160,10 +168,12 @@ fn make_state_with_clipboard_receiver() -> (
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     (
         seal_settings_writer(Rc::new(RefCell::new(AppState::new(
-            crate::refresh::RefreshWorker::detached(tx),
-            custom_provider_tx,
-            script_test_tx,
-            clipboard_tx,
+            AppWorkers {
+                refresh: crate::refresh::RefreshWorker::detached(tx),
+                custom_provider: custom_provider_tx,
+                script_test: script_test_tx,
+                clipboard: clipboard_tx,
+            },
             manager,
             AppSettings::default(),
             None,

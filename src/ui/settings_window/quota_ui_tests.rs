@@ -14,7 +14,9 @@ use crate::models::{
     QuotaThresholdUnit, QuotaThresholds, QuotaThresholdsError,
 };
 use crate::providers::{ProviderManager, ProviderManagerHandle};
-use crate::runtime::{AppState, BackgroundJobSender, PersistentJobSender, SettingsWriter};
+use crate::runtime::{
+    AppState, AppWorkers, BackgroundJobSender, PersistentJobSender, SettingsWriter,
+};
 use crate::theme::Theme;
 use gpui::{
     div, point, px, size, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
@@ -30,10 +32,12 @@ pub(super) fn make_state() -> Rc<RefCell<AppState>> {
     let (clipboard_tx, _clipboard_rx) = BackgroundJobSender::channel(1);
     let manager = ProviderManagerHandle::new(ProviderManager::new());
     let state = Rc::new(RefCell::new(AppState::new(
-        crate::refresh::RefreshWorker::detached(tx),
-        custom_provider_tx,
-        script_test_tx,
-        clipboard_tx,
+        AppWorkers {
+            refresh: crate::refresh::RefreshWorker::detached(tx),
+            custom_provider: custom_provider_tx,
+            script_test: script_test_tx,
+            clipboard: clipboard_tx,
+        },
         manager,
         AppSettings::default(),
         None,

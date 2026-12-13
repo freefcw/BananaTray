@@ -16,6 +16,14 @@ use super::{
 // 外部持久状态 (不随窗口销毁) — 纯组合容器
 // ============================================================================
 
+/// 注入 `AppState` 的后台工作线程发送端集合。
+pub(crate) struct AppWorkers {
+    pub(crate) refresh: RefreshWorker,
+    pub(crate) custom_provider: PersistentJobSender<CustomProviderJob>,
+    pub(crate) script_test: BackgroundJobSender<ScriptTestJob>,
+    pub(crate) clipboard: BackgroundJobSender<String>,
+}
+
 /// 应用持久状态，在窗口生命周期之外保持
 pub struct AppState {
     pub session: AppSession,
@@ -49,10 +57,7 @@ pub struct AppState {
 
 impl AppState {
     pub(crate) fn new(
-        refresh_worker: RefreshWorker,
-        custom_provider_tx: PersistentJobSender<CustomProviderJob>,
-        script_test_tx: BackgroundJobSender<ScriptTestJob>,
-        clipboard_tx: BackgroundJobSender<String>,
+        workers: AppWorkers,
         manager: ProviderManagerHandle,
         settings: AppSettings,
         log_path: Option<PathBuf>,
@@ -85,11 +90,11 @@ impl AppState {
         Self {
             session,
             manager,
-            refresh_worker,
-            custom_provider_tx,
+            refresh_worker: workers.refresh,
+            custom_provider_tx: workers.custom_provider,
             custom_provider_results: WorkerResults::default(),
-            script_test_tx,
-            clipboard_tx,
+            script_test_tx: workers.script_test,
+            clipboard_tx: workers.clipboard,
             history_tx,
             history_rx: Some(history_rx),
             history_results: WorkerResults::default(),

@@ -153,10 +153,12 @@ mod tests {
         let (clipboard_tx, _clipboard_rx) = crate::runtime::BackgroundJobSender::channel(1);
         let manager = ProviderManagerHandle::new(ProviderManager::with_custom_providers(providers));
         let mut state = AppState::new(
-            crate::refresh::RefreshWorker::detached(refresh_tx),
-            custom_tx,
-            script_tx,
-            clipboard_tx,
+            crate::runtime::AppWorkers {
+                refresh: crate::refresh::RefreshWorker::detached(refresh_tx),
+                custom_provider: custom_tx,
+                script_test: script_tx,
+                clipboard: clipboard_tx,
+            },
             manager,
             AppSettings::default(),
             None,

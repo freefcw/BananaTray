@@ -116,10 +116,12 @@ pub fn run_app() {
 
             // 3. 组合共享运行时状态与窗口控制器
             let state = Rc::new(RefCell::new(runtime::AppState::new(
-                refresh_tx,
-                custom_provider_tx,
-                script_test_tx,
-                clipboard_tx,
+                runtime::AppWorkers {
+                    refresh: refresh_tx,
+                    custom_provider: custom_provider_tx,
+                    script_test: script_test_tx,
+                    clipboard: clipboard_tx,
+                },
                 manager.clone(),
                 settings,
                 log_path.clone(),
