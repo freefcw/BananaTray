@@ -55,35 +55,32 @@ impl ClaudeProvider {
         })
     }
 
-    fn refresh_from_probe(
-        probe: &dyn UsageProbe,
-        config_dir: Option<&std::path::Path>,
-    ) -> ProviderResult<RefreshData> {
-        let quotas = probe.probe(config_dir)?;
+    fn refresh_from_probe(probe: &dyn UsageProbe) -> ProviderResult<RefreshData> {
+        let quotas = probe.probe()?;
         Ok(RefreshData::quotas_only(quotas))
     }
 
-    fn refresh_auto(&self, config_dir: Option<&std::path::Path>) -> ProviderResult<RefreshData> {
-        if self.api_probe.is_available(config_dir) {
+    fn refresh_auto(&self) -> ProviderResult<RefreshData> {
+        if self.api_probe.is_available() {
             debug!("Claude: Auto mode, trying API source first");
-            match Self::refresh_from_probe(self.api_probe.as_ref(), config_dir) {
+            match Self::refresh_from_probe(self.api_probe.as_ref()) {
                 Ok(data) => return Ok(data),
                 Err(api_err) => {
                     debug!(
                         "Claude: API source failed: {}, trying CLI fallback",
                         api_err
                     );
-                    if self.cli_probe.is_available(config_dir) {
-                        return Self::refresh_from_probe(self.cli_probe.as_ref(), config_dir);
+                    if self.cli_probe.is_available() {
+                        return Self::refresh_from_probe(self.cli_probe.as_ref());
                     }
                     return Err(api_err);
                 }
             }
         }
 
-        if self.cli_probe.is_available(config_dir) {
+        if self.cli_probe.is_available() {
             debug!("Claude: Auto mode, API unavailable, using CLI source");
-            return Self::refresh_from_probe(self.cli_probe.as_ref(), config_dir);
+            return Self::refresh_from_probe(self.cli_probe.as_ref());
         }
 
         Err(Self::both_unavailable_error())
@@ -108,8 +105,10 @@ impl AiProvider for ClaudeProvider {
     }
 
     async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        let dir = ctx.config_dir();
-        if self.cli_probe.is_available(dir) || self.api_probe.is_available(dir) {
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return crate::providers::common::managed_oauth::check_managed_oauth_file(oauth_path);
+        }
+        if self.cli_probe.is_available() || self.api_probe.is_available() {
             Ok(())
         } else {
             Err(Self::both_unavailable_error())
@@ -117,13 +116,26 @@ impl AiProvider for ClaudeProvider {
     }
 
     async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        self.refresh_auto(ctx.config_dir())
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return refresh_managed_oauth(oauth_path);
+        }
+        self.refresh_auto()
     }
+}
+
+/// 托管 OAuth 账号刷新：直接读写 CPA 兼容单账号 JSON，不回落本机 CLI / ~/.claude。
+fn refresh_managed_oauth(oauth_path: &std::path::Path) -> ProviderResult<RefreshData> {
+    let (record, quotas) = crate::providers::common::managed_oauth::run_managed_oauth(
+        ProviderKind::Claude,
+        oauth_path,
+        |record| ClaudeApiProbe::probe_access_token(&record.access_token),
+    )?;
+    Ok(RefreshData::with_account(quotas, record.email, None))
 }
 
 impl ProviderCapabilities for ClaudeProvider {
     fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
-        &[crate::models::AuthMethod::ConfigDir]
+        &[crate::models::AuthMethod::OAuth]
     }
 }
 
@@ -143,14 +155,14 @@ mod tests {
     }
 
     impl UsageProbe for StubProbe {
-        fn probe(&self, _config_dir: Option<&std::path::Path>) -> ProviderResult<Vec<QuotaInfo>> {
+        fn probe(&self) -> ProviderResult<Vec<QuotaInfo>> {
             match &self.outcome {
                 StubOutcome::Success { label } => Ok(vec![QuotaInfo::new(*label, 10.0, 100.0)]),
                 StubOutcome::Error(err) => Err(err.clone()),
             }
         }
 
-        fn is_available(&self, _config_dir: Option<&std::path::Path>) -> bool {
+        fn is_available(&self) -> bool {
             self.available
         }
     }
@@ -181,7 +193,7 @@ mod tests {
             },
         );
 
-        let data = provider.refresh_auto(None).unwrap();
+        let data = provider.refresh_auto().unwrap();
         assert_eq!(data.quotas.len(), 1);
         assert_eq!(
             data.quotas[0].label_spec,
@@ -202,7 +214,7 @@ mod tests {
             },
         );
 
-        let data = provider.refresh_auto(None).unwrap();
+        let data = provider.refresh_auto().unwrap();
         assert_eq!(
             data.quotas[0].label_spec,
             crate::models::QuotaLabelSpec::Raw("cli".to_string())
@@ -226,7 +238,7 @@ mod tests {
             },
         );
 
-        let err = provider.refresh_auto(None).unwrap_err();
+        let err = provider.refresh_auto().unwrap_err();
         assert!(matches!(err, ProviderError::SessionExpired { .. }));
     }
 

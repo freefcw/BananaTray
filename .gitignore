@@ -5,6 +5,8 @@ CLAUDE_local.md
 Cargo.toml.debug
 todo
 .env
+gemini-oauth-client.json
+client_secret_*.apps.googleusercontent.com.json
 .env.*
 !.env.example
 .DS_Store

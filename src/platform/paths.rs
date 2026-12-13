@@ -44,3 +44,8 @@ pub fn custom_provider_path(filename: &str) -> PathBuf {
 pub fn custom_script_path(filename: &str) -> PathBuf {
     custom_scripts_dir().join(filename)
 }
+
+/// BananaTray 托管的 OAuth 账号凭证目录（CPA 兼容单账号 JSON 文件）。
+pub fn oauth_accounts_dir() -> PathBuf {
+    app_config_dir().join("auth")
+}

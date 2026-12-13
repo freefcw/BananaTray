@@ -215,6 +215,7 @@ impl ProviderManager {
                     ProviderStatus::new(ProviderId::BuiltIn(*kind), self.metadata_for(*kind));
                 if let Some(provider) = self.provider_for_kind(*kind) {
                     status.settings_capability = provider.settings_capability();
+                    status.extra_auth_methods = provider.extra_auth_methods().to_vec();
                     status.provider_capability = provider.provider_capability();
                 }
                 status
@@ -329,7 +330,10 @@ impl ProviderManager {
                 "account auth source configuration",
             )),
             None => Ok(ResolvedAuth::LocalDefault),
-            Some(AuthSource::ConfigDir { path }) => Ok(ResolvedAuth::ConfigDir(path.clone())),
+            Some(AuthSource::OAuth) => Ok(ResolvedAuth::OAuthFile(
+                crate::oauth::path_for_id(id)
+                    .ok_or_else(|| ProviderError::config_missing("oauth account file"))?,
+            )),
             Some(AuthSource::Key) => Ok(provider_credentials
                 .get_credential(&id.credential_key())
                 .map(|token| ResolvedAuth::Token(token.to_string()))
@@ -787,18 +791,16 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_auth_config_dir_and_default() {
+    fn test_resolve_auth_oauth_and_default() {
         let id = ProviderId::Account(ProviderKind::Codex, "work".to_string());
         let credentials = ProviderSettings::default();
-        let dir = std::path::PathBuf::from("/tmp/codex-work");
 
-        let resolved = ProviderManager::resolve_auth(
-            &id,
-            Some(&AuthSource::ConfigDir { path: dir.clone() }),
-            &credentials,
-        )
-        .unwrap();
-        assert_eq!(resolved, ResolvedAuth::ConfigDir(dir));
+        let resolved =
+            ProviderManager::resolve_auth(&id, Some(&AuthSource::OAuth), &credentials).unwrap();
+        assert_eq!(
+            resolved,
+            ResolvedAuth::OAuthFile(crate::oauth::path_for_id(&id).unwrap())
+        );
 
         // 命名账号缺来源配置 → 拒绝；默认条目无来源 → 本机默认探测。
         assert!(ProviderManager::resolve_auth(&id, None, &credentials).is_err());
@@ -813,7 +815,7 @@ mod tests {
 
     #[test]
     fn test_refresh_by_id_rejects_unsupported_auth_method() {
-        // amp 未声明 extra_auth_methods，配 ConfigDir 来源必须被拒绝。
+        // amp 未声明 extra_auth_methods，配 OAuth 来源必须被拒绝。
         let manager = ProviderManager::with_custom_providers([Arc::new(TestProvider {
             descriptor: crate::models::ProviderDescriptor {
                 id: Cow::Borrowed("amp"),
@@ -832,14 +834,9 @@ mod tests {
 
         let id = ProviderId::Account(ProviderKind::Amp, "work".to_string());
         let credentials = ProviderSettings::default();
-        let err = smol::block_on(manager.refresh_by_id(
-            &id,
-            &credentials,
-            Some(&AuthSource::ConfigDir {
-                path: std::path::PathBuf::from("/tmp/x"),
-            }),
-        ))
-        .unwrap_err();
+        let err =
+            smol::block_on(manager.refresh_by_id(&id, &credentials, Some(&AuthSource::OAuth)))
+                .unwrap_err();
         assert!(matches!(err, ProviderError::Unavailable { .. }));
     }
 
@@ -981,5 +978,44 @@ plan:
         manager.register(make_test_provider("custom:b", ProviderKind::Custom));
         assert_eq!(manager.custom_providers_by_id.len(), 2);
         assert_eq!(manager.custom_provider_ids().len(), 2);
+    }
+
+    #[test]
+    fn managed_oauth_providers_never_fall_back_to_local_default_when_oauth_file_missing() {
+        let manager = ProviderManager::new();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nonexistent-oauth.json");
+        let credentials = ProviderSettings::default();
+        let ctx = ProviderExecutionContext {
+            provider_credentials: &credentials,
+            auth: ResolvedAuth::OAuthFile(missing),
+        };
+
+        for kind in [
+            ProviderKind::Codex,
+            ProviderKind::Claude,
+            ProviderKind::Gemini,
+            ProviderKind::Grok,
+        ] {
+            let provider = manager
+                .provider_for_id(&ProviderId::BuiltIn(kind))
+                .expect("built-in oauth provider");
+            assert!(
+                provider
+                    .extra_auth_methods()
+                    .contains(&crate::models::AuthMethod::OAuth),
+                "{kind:?} must declare AuthMethod::OAuth"
+            );
+            let avail_err = smol::block_on(provider.check_availability(&ctx)).unwrap_err();
+            assert!(
+                matches!(avail_err, ProviderError::ConfigMissing { .. }),
+                "{kind:?} check_availability must return ConfigMissing on missing oauth file, got {avail_err:?}"
+            );
+            let refresh_err = smol::block_on(provider.refresh(&ctx)).unwrap_err();
+            assert!(
+                matches!(refresh_err, ProviderError::ConfigMissing { .. }),
+                "{kind:?} refresh must return ConfigMissing on missing oauth file, got {refresh_err:?}"
+            );
+        }
     }
 }

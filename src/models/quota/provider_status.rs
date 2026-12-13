@@ -104,6 +104,8 @@ pub struct ProviderStatus {
     /// 设置 UI 能力声明（运行时由 ProviderManager 填充，不序列化）
     #[serde(skip)]
     pub settings_capability: SettingsCapability,
+    #[serde(skip)]
+    pub extra_auth_methods: Vec<crate::models::AuthMethod>,
     /// Provider 能力层级（运行时由 ProviderManager 填充，不序列化）
     #[serde(skip)]
     pub provider_capability: ProviderCapability,
@@ -156,6 +158,7 @@ impl ProviderStatus {
             error_kind: ErrorKind::default(),
             last_refreshed_instant: None,
             settings_capability: SettingsCapability::default(),
+            extra_auth_methods: Vec::new(),
             provider_capability: ProviderCapability::default(),
             bound_identity: None,
             identity_switched: false,

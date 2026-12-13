@@ -24,13 +24,12 @@ pub(super) struct GrokCredentials {
 
 pub(super) fn auth_path(home: Option<&Path>) -> PathBuf {
     match home {
-        // ConfigDir 账号的 GROK_HOME。
         Some(dir) => dir.join(AUTH_FILE),
         None => grok_home().join(AUTH_FILE),
     }
 }
 
-fn grok_home() -> PathBuf {
+pub(super) fn grok_home() -> PathBuf {
     if let Ok(home) = std::env::var("GROK_HOME") {
         let trimmed = home.trim();
         if !trimmed.is_empty() {
@@ -169,8 +168,7 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
-/// 用 refresh_token 换新的 access token，并原子写回 `auth.json`。
-/// 仅对默认登录态调用；ConfigDir 账号目录只读。
+/// 用 refresh_token 换新的 access token，并原子写回本机默认 `auth.json`。
 fn refresh_access_token(credentials: &GrokCredentials) -> ProviderResult<()> {
     let refresh_token = credentials
         .refresh_token

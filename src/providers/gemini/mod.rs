@@ -57,7 +57,10 @@ impl AiProvider for GeminiProvider {
         }
     }
 
-    async fn check_availability(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+    async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return crate::providers::common::managed_oauth::check_managed_oauth_file(oauth_path);
+        }
         if credentials_path().exists() {
             Ok(())
         } else {
@@ -65,7 +68,10 @@ impl AiProvider for GeminiProvider {
         }
     }
 
-    async fn refresh(&self, _ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+    async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return refresh_managed_oauth(oauth_path);
+        }
         check_auth_type()?;
 
         let creds = load_credentials()?;
@@ -117,7 +123,23 @@ impl AiProvider for GeminiProvider {
     }
 }
 
-impl ProviderCapabilities for GeminiProvider {}
+/// 托管 OAuth 账号刷新：直接读写 CPA 兼容单账号 JSON，不依赖本机 `~/.gemini` 或 `gemini` CLI。
+fn refresh_managed_oauth(oauth_path: &std::path::Path) -> ProviderResult<RefreshData> {
+    let (record, quotas) = crate::providers::common::managed_oauth::run_managed_oauth(
+        ProviderKind::Gemini,
+        oauth_path,
+        |record| {
+            fetch_quota_via_api(&record.access_token).map_err(|err| ProviderError::classify(&err))
+        },
+    )?;
+    Ok(RefreshData::with_account(quotas, record.email, None))
+}
+
+impl ProviderCapabilities for GeminiProvider {
+    fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
+        &[crate::models::AuthMethod::OAuth]
+    }
+}
 
 #[cfg(test)]
 mod tests {

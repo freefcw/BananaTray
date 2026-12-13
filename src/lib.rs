@@ -17,6 +17,7 @@ mod dbus;
 pub mod history;
 pub mod i18n;
 pub mod models;
+pub mod oauth;
 pub mod platform;
 pub mod providers;
 pub mod refresh;
@@ -113,6 +114,12 @@ pub fn run_app() {
             let (clipboard_tx, clipboard_rx) = bootstrap::clipboard_channel();
 
             bootstrap::sync_initial_auto_launch(&settings);
+
+            // 手改 settings.json 删除账号后，残留的 OAuth 凭证文件在启动时清掉。
+            crate::oauth::prune_orphan_files(
+                &crate::oauth::oauth_dir(),
+                &settings.provider.accounts,
+            );
 
             // 3. 组合共享运行时状态与窗口控制器
             let state = Rc::new(RefCell::new(runtime::AppState::new(

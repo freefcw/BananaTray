@@ -19,7 +19,7 @@ pub struct ClaudeOAuthCredentials {
 }
 
 impl ClaudeOAuthCredentials {
-    /// 从 `config_dir/.credentials.json` 加载凭证；`config_dir=None` 走默认 `~/.claude`。
+    /// 从指定 Claude 配置目录加载凭证；`None` 走默认 `~/.claude`。
     pub fn load(config_dir: Option<&std::path::Path>) -> ProviderResult<Self> {
         let path = Self::credentials_path_for(config_dir);
 
@@ -85,14 +85,15 @@ impl ClaudeOAuthCredentials {
         }
     }
 
-    /// 凭证文件路径；`config_dir` 为账号实例的 `CLAUDE_CONFIG_DIR`。
+    pub(super) fn default_directory(home: Option<PathBuf>) -> PathBuf {
+        home.unwrap_or_else(|| PathBuf::from(".")).join(".claude")
+    }
+
+    /// 凭证文件路径；显式传入时使用该 Claude 配置目录，`None` 走默认 `~/.claude`。
     pub fn credentials_path_for(config_dir: Option<&std::path::Path>) -> PathBuf {
         match config_dir {
             Some(dir) => dir.join(".credentials.json"),
-            None => dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".claude")
-                .join(".credentials.json"),
+            None => Self::default_directory(dirs::home_dir()).join(".credentials.json"),
         }
     }
 
@@ -139,8 +140,7 @@ pub fn refresh_oauth_token(refresh_token: &str) -> ProviderResult<TokenRefreshRe
     Ok(refresh_response)
 }
 
-/// 原子保存凭证到文件（先写临时文件再 rename，不会破坏原文件）
-/// 只允许对默认登录态调用；ConfigDir 账号目录只读，token 续期由目录内 CLI 负责。
+/// 原子保存本机默认登录态凭证到文件（先写临时文件再 rename，不会破坏原文件）
 pub fn save_credentials_atomic(creds: &ClaudeOAuthCredentials) -> ProviderResult<()> {
     let path = ClaudeOAuthCredentials::credentials_path_for(None);
 

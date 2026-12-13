@@ -500,6 +500,9 @@ pub fn post_form(url: &str, headers: &[&str], body: &str) -> Result<String> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::TestServer;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Write};
@@ -507,14 +510,14 @@ mod tests {
     use std::sync::mpsc;
     use std::thread;
 
-    struct TestServer {
-        url: String,
+    pub(crate) struct TestServer {
+        pub(crate) url: String,
         request_rx: mpsc::Receiver<String>,
         handle: thread::JoinHandle<()>,
     }
 
     impl TestServer {
-        fn responding(status: u16, body: &str) -> Self {
+        pub(crate) fn responding(status: u16, body: &str) -> Self {
             Self::responding_with(status, body, &[])
         }
 
@@ -554,7 +557,7 @@ mod tests {
             }
         }
 
-        fn take_request(self) -> String {
+        pub(crate) fn take_request(self) -> String {
             let request = self
                 .request_rx
                 .recv_timeout(std::time::Duration::from_secs(2))

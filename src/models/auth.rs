@@ -14,9 +14,9 @@ use std::path::PathBuf;
 /// 由 `ProviderCapabilities::extra_auth_methods()` 声明；未声明的方式不允许配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthMethod {
-    /// 指定一个 CLI 配置目录（如 `CODEX_HOME` / `CLAUDE_CONFIG_DIR` 指向的目录）。
-    /// BananaTray 对该目录只读；token 续期与写回由目录内的 CLI 负责。
-    ConfigDir,
+    /// BananaTray 托管的 OAuth 凭证（与 CPA 兼容的单账号 JSON 文件，存于 `auth/` 目录）。
+    /// 支持应用内浏览器 OAuth PKCE 登录或手动导入 CPA JSON；由 BananaTray 独占并自动刷新。
+    OAuth,
     /// BananaTray 托管密钥，存于 `credentials.json` 对应实例条目。
     Key,
 }
@@ -25,8 +25,8 @@ pub enum AuthMethod {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthSource {
-    /// 指定 CLI 配置目录；外部凭据只读。
-    ConfigDir { path: PathBuf },
+    /// BananaTray 托管的 OAuth 账号；凭证存于 `<app_config_dir>/auth/{provider}-{id}.json`。
+    OAuth,
     /// BananaTray 托管密钥；值存于 `credentials.json` 中该实例的条目。
     Key,
 }
@@ -34,14 +34,9 @@ pub enum AuthSource {
 impl AuthSource {
     pub fn method(&self) -> AuthMethod {
         match self {
-            Self::ConfigDir { .. } => AuthMethod::ConfigDir,
+            Self::OAuth => AuthMethod::OAuth,
             Self::Key => AuthMethod::Key,
         }
-    }
-
-    /// 该来源是否把凭据所有权交给外部程序（BananaTray 只读）。
-    pub fn is_external(&self) -> bool {
-        matches!(self, Self::ConfigDir { .. })
     }
 }
 
@@ -53,8 +48,8 @@ impl AuthSource {
 pub enum ResolvedAuth {
     /// 默认本机登录态：provider 走既有探测链（settings 凭证 → env → 本地文件）。
     LocalDefault,
-    /// 指定的 CLI 配置目录（只读）。
-    ConfigDir(PathBuf),
+    /// BananaTray 托管的 OAuth 凭证文件路径（CPA 兼容单账号 JSON，可读写刷新）。
+    OAuthFile(PathBuf),
     /// 托管密钥（已从 credentials.json 解析出值）。
     Token(String),
     /// 声明了托管密钥但存储缺失。
@@ -66,7 +61,7 @@ impl ResolvedAuth {
     pub fn method(&self) -> Option<AuthMethod> {
         match self {
             Self::LocalDefault => None,
-            Self::ConfigDir(_) => Some(AuthMethod::ConfigDir),
+            Self::OAuthFile(_) => Some(AuthMethod::OAuth),
             Self::Token(_) | Self::MissingToken => Some(AuthMethod::Key),
         }
     }
@@ -150,8 +145,7 @@ pub fn normalize_accounts(accounts: Vec<ProviderAccount>) -> Vec<ProviderAccount
 }
 
 /// 所有 `Key` 来源账号的 id_key 集合——credentials.json 启动修剪的保留清单。
-/// ConfigDir 账号的凭据由目录内 CLI 持有，不需要托管 token，
-/// 留在清单里会让已从 Key 改为 ConfigDir 的账号密钥永久闲置在磁盘上。
+/// OAuth 账号的凭证存于 `auth/` 下的独立 CPA JSON 文件，不需要在 credentials.json 留存。
 pub fn key_account_id_keys(accounts: &[ProviderAccount]) -> std::collections::BTreeSet<String> {
     accounts
         .iter()
@@ -196,14 +190,12 @@ mod tests {
                 id: "home".into(),
                 provider: "codex".into(),
                 label: None,
-                source: AuthSource::ConfigDir {
-                    path: PathBuf::from("/tmp/codex-home"),
-                },
+                source: AuthSource::OAuth,
             },
         ];
         let keys = key_account_id_keys(&accounts);
         assert!(keys.contains("kimi@work"));
-        // ConfigDir 账号不需要托管 token,不应成为 credentials.json 的保留理由。
+        // OAuth 账号的凭证在 auth/ 下，不应成为 credentials.json 的保留理由。
         assert!(!keys.contains("codex@home"));
     }
 
@@ -232,9 +224,7 @@ mod tests {
                 id: "ok".into(),
                 provider: "codex".into(),
                 label: None,
-                source: AuthSource::ConfigDir {
-                    path: PathBuf::from("/tmp"),
-                },
+                source: AuthSource::OAuth,
             },
         ];
         let normalized = normalize_accounts(accounts);

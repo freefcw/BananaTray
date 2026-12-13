@@ -30,13 +30,11 @@ pub struct ClaudeCliProbe;
 
 impl ClaudeCliProbe {
     /// 获取用于探测的工作目录（专用信任目录）
-    fn probe_working_directory() -> PathBuf {
+    pub(super) fn probe_working_directory() -> PathBuf {
         let base = dirs::cache_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("bananatray").join("claude-probe");
-        let _ = std::fs::create_dir_all(&dir);
-        dir
+        base.join("bananatray").join("claude-probe")
     }
 
     /// 获取自动应答映射
@@ -211,19 +209,18 @@ impl ClaudeCliProbe {
 }
 
 impl UsageProbe for ClaudeCliProbe {
-    fn probe(&self, config_dir: Option<&std::path::Path>) -> ProviderResult<Vec<QuotaInfo>> {
+    fn probe(&self) -> ProviderResult<Vec<QuotaInfo>> {
         let runner = InteractiveRunner::new();
+        let working_directory = Self::probe_working_directory();
+        let _ = std::fs::create_dir_all(&working_directory);
         let options = InteractiveOptions {
             timeout: Duration::from_secs(25),
             idle_timeout: Duration::from_secs(4),
-            working_directory: Some(Self::probe_working_directory()),
+            working_directory: Some(working_directory),
             arguments: vec!["--allowed-tools".to_string(), "".to_string()],
             auto_responses: Self::auto_responses(),
-            // 排除进程级 OAuth token：它只会劫持默认账号，对命名账号是污染源。
+            // 排除进程级 OAuth token，避免环境变量覆盖本机 CLI 登录态。
             environment_exclusions: vec!["CLAUDE_CODE_OAUTH_TOKEN".to_string()],
-            environment_overrides: config_dir
-                .map(|dir| vec![("CLAUDE_CONFIG_DIR".to_string(), dir.display().to_string())])
-                .unwrap_or_default(),
             send_enter_every: Some(Duration::from_millis(500)), // 周期性发送 Enter 以渲染 /usage
             ..Default::default()
         };
@@ -260,7 +257,7 @@ impl UsageProbe for ClaudeCliProbe {
         Ok(quotas)
     }
 
-    fn is_available(&self, _config_dir: Option<&std::path::Path>) -> bool {
+    fn is_available(&self) -> bool {
         cli::command_exists(CLAUDE_CLI)
     }
 }

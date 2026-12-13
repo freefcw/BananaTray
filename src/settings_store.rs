@@ -149,9 +149,32 @@ struct PersistedProviderConfig {
     provider_order: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sidebar_providers: Option<Vec<String>>,
-    /// 额外账号实例；密钥值不在此表，存 credentials.json。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// 额外账号实例；密钥值存于 credentials.json，OAuth 凭证存于 auth/ 目录。
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_accounts_lenient"
+    )]
     accounts: Vec<ProviderAccount>,
+}
+
+/// 逐条宽容反序列化账号列表：单个条目使用了已下线的来源类型（如旧 `config_dir`）
+/// 或损坏字段时仅丢弃该条目，不拖垮整份 settings.json 加载。
+fn deserialize_accounts_lenient<'de, D>(deserializer: D) -> Result<Vec<ProviderAccount>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    let mut parsed = Vec::with_capacity(raw.len());
+    for entry in raw {
+        match serde_json::from_value::<ProviderAccount>(entry) {
+            Ok(account) => parsed.push(account),
+            Err(err) => {
+                log::warn!(target: "settings", "dropping unsupported account entry: {err}");
+            }
+        }
+    }
+    Ok(parsed)
 }
 
 impl PersistedProviderConfig {

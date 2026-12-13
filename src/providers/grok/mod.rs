@@ -37,7 +37,10 @@ impl AiProvider for GrokProvider {
     }
 
     async fn check_availability(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<()> {
-        let path = auth_path(ctx.config_dir());
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return crate::providers::common::managed_oauth::check_managed_oauth_file(oauth_path);
+        }
+        let path = auth_path(None);
         if path.exists() {
             Ok(())
         } else {
@@ -46,13 +49,12 @@ impl AiProvider for GrokProvider {
     }
 
     async fn refresh(&self, ctx: &ProviderExecutionContext<'_>) -> ProviderResult<RefreshData> {
-        let home = ctx.config_dir();
-        let mut credentials = load_credentials(home)?;
-        // ConfigDir 账号目录只读：不主动刷新、不写回，续期由目录内 CLI 负责。
-        if home.is_none() {
-            ensure_access_token(&mut credentials);
+        if let Some(oauth_path) = ctx.oauth_file() {
+            return refresh_managed_oauth(oauth_path);
         }
-        let body = fetch_billing_authed(&mut credentials, home.is_none())?;
+        let mut credentials = load_credentials(None)?;
+        ensure_access_token(&mut credentials);
+        let body = fetch_billing_authed(&mut credentials)?;
         Ok(RefreshData::with_account(
             parse_usage_response(&body)?,
             credentials.email,
@@ -61,24 +63,31 @@ impl AiProvider for GrokProvider {
     }
 }
 
+/// 托管 OAuth 账号刷新：直接读写 CPA 兼容单账号 JSON，不触碰本机 `~/.grok/auth.json`。
+fn refresh_managed_oauth(oauth_path: &std::path::Path) -> ProviderResult<RefreshData> {
+    let (record, body) = crate::providers::common::managed_oauth::run_managed_oauth(
+        ProviderKind::Grok,
+        oauth_path,
+        |record| fetch_billing(&record.access_token).map_err(|err| ProviderError::classify(&err)),
+    )?;
+    Ok(RefreshData::with_account(
+        parse_usage_response(&body)?,
+        record.email,
+        None,
+    ))
+}
+
 impl ProviderCapabilities for GrokProvider {
     fn extra_auth_methods(&self) -> &'static [crate::models::AuthMethod] {
-        &[crate::models::AuthMethod::ConfigDir]
+        &[crate::models::AuthMethod::OAuth]
     }
 }
 
-/// 先用当前 token 拉 billing；默认登录态 401/403 时刷新一次再重试，
-/// ConfigDir 账号直接报告会话过期（续期归该目录的 grok CLI）。
-fn fetch_billing_authed(
-    credentials: &mut GrokCredentials,
-    allow_refresh: bool,
-) -> ProviderResult<String> {
+/// 先用当前 token 拉 billing；401/403 时刷新一次再重试。
+fn fetch_billing_authed(credentials: &mut GrokCredentials) -> ProviderResult<String> {
     match fetch_billing(&credentials.access_token) {
         Ok(body) => Ok(body),
         Err(err) if is_auth_error(&err) => {
-            if !allow_refresh {
-                return Err(session_expired());
-            }
             refresh_and_reload(credentials).map_err(|_| session_expired())?;
             fetch_billing(&credentials.access_token).map_err(map_billing_error)
         }

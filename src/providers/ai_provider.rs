@@ -19,10 +19,10 @@ pub struct ProviderExecutionContext<'a> {
 }
 
 impl ProviderExecutionContext<'_> {
-    /// 本次刷新指定的 CLI 配置目录（ConfigDir 来源）。
-    pub fn config_dir(&self) -> Option<&Path> {
+    /// 本次刷新使用的 BananaTray 托管 OAuth 凭证文件（CPA 兼容单账号 JSON）。
+    pub fn oauth_file(&self) -> Option<&Path> {
         match &self.auth {
-            ResolvedAuth::ConfigDir(path) => Some(path.as_path()),
+            ResolvedAuth::OAuthFile(path) => Some(path.as_path()),
             _ => None,
         }
     }
@@ -60,7 +60,7 @@ impl ProviderExecutionContext<'_> {
     }
 
     /// 托管密钥优先；`MissingToken` 返回 None（不许回落本机探测链）；
-    /// `LocalDefault`/`ConfigDir` 回落 `local`。
+    /// `LocalDefault`/`OAuthFile` 回落 `local`。
     pub fn managed_token_or(&self, local: impl FnOnce() -> Option<String>) -> Option<String> {
         match &self.auth {
             ResolvedAuth::Token(token) => Some(token.clone()),
@@ -112,7 +112,7 @@ pub trait ProviderCapabilities: Send + Sync {
     /// 声明该 Provider 在默认本机登录态之外支持的授权方式。
     ///
     /// 默认为空：只能监控本机默认登录态（单账号）。
-    /// 声明 `AuthMethod::ConfigDir` / `AuthMethod::Key` 后，
+    /// 声明 `AuthMethod::OAuth` / `AuthMethod::Key` 后，
     /// `ProviderAccount` 才能以对应来源配置该类型的额外账号。
     fn extra_auth_methods(&self) -> &'static [AuthMethod] {
         &[]

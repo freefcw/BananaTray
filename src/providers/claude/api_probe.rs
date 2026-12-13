@@ -27,14 +27,9 @@ pub struct ClaudeApiProbe;
 impl ClaudeApiProbe {
     /// 加载凭证并获取有效的访问令牌
     ///
-    /// 如果 Token 需要刷新，会自动刷新并原子写回凭证文件；
-    /// `allow_refresh=false`（ConfigDir 账号只读）时直接用现有 token，
-    /// 过期与否交给服务端判定。
-    fn get_valid_token(
-        creds: &mut ClaudeOAuthCredentials,
-        allow_refresh: bool,
-    ) -> ProviderResult<String> {
-        if !creds.needs_refresh() || !allow_refresh {
+    /// 如果 Token 需要刷新，会自动刷新并原子写回凭证文件。
+    fn get_valid_token(creds: &mut ClaudeOAuthCredentials) -> ProviderResult<String> {
+        if !creds.needs_refresh() {
             return Ok(creds.access_token.clone());
         }
 
@@ -98,6 +93,16 @@ impl ClaudeApiProbe {
         Ok(usage)
     }
 
+    /// 使用指定的 OAuth access_token 直接拉取并解析配额（供托管 OAuth 账号复用）。
+    pub(super) fn probe_access_token(access_token: &str) -> ProviderResult<Vec<QuotaInfo>> {
+        let usage = Self::fetch_usage(access_token)?;
+        let quotas = Self::parse_usage(usage, time_utils::now_epoch_secs());
+        if quotas.is_empty() {
+            return Err(ProviderError::no_data());
+        }
+        Ok(quotas)
+    }
+
     /// 解析 Usage 响应为 QuotaInfo 列表。`now_secs` 由调用方注入，便于测试。
     fn parse_usage(usage: UsageResponse, now_secs: i64) -> Vec<QuotaInfo> {
         usage_parser::parse_usage(usage, now_secs)
@@ -136,10 +141,9 @@ fn parse_claude_version(stdout: &str) -> Option<String> {
 }
 
 impl UsageProbe for ClaudeApiProbe {
-    fn probe(&self, config_dir: Option<&std::path::Path>) -> ProviderResult<Vec<QuotaInfo>> {
-        let mut creds = ClaudeOAuthCredentials::load(config_dir)?;
-        // 托管目录只读：不允许 BananaTray 刷新并写回该目录的 credentials。
-        let access_token = Self::get_valid_token(&mut creds, config_dir.is_none())?;
+    fn probe(&self) -> ProviderResult<Vec<QuotaInfo>> {
+        let mut creds = ClaudeOAuthCredentials::load(None)?;
+        let access_token = Self::get_valid_token(&mut creds)?;
         let usage = Self::fetch_usage(&access_token)?;
         let quotas = Self::parse_usage(usage, time_utils::now_epoch_secs());
 
@@ -150,8 +154,8 @@ impl UsageProbe for ClaudeApiProbe {
         Ok(quotas)
     }
 
-    fn is_available(&self, config_dir: Option<&std::path::Path>) -> bool {
-        ClaudeOAuthCredentials::try_load(config_dir).is_some()
+    fn is_available(&self) -> bool {
+        ClaudeOAuthCredentials::try_load(None).is_some()
     }
 }
 
