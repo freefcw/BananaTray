@@ -76,6 +76,7 @@ fn make_state() -> Rc<RefCell<AppState>> {
         },
         manager,
         AppSettings::default(),
+        crate::credentials_store::CredentialsStore::default(),
         None,
     ))))
 }
@@ -99,6 +100,7 @@ fn make_state_with_background_receiver() -> (
             },
             manager,
             AppSettings::default(),
+            crate::credentials_store::CredentialsStore::default(),
             None,
         )))),
         custom_provider_rx,
@@ -122,6 +124,7 @@ fn make_state_with_full_refresh_queue() -> Rc<RefCell<AppState>> {
         },
         manager,
         AppSettings::default(),
+        crate::credentials_store::CredentialsStore::default(),
         None,
     ))))
 }
@@ -153,6 +156,7 @@ fn make_state_with_full_script_queue() -> Rc<RefCell<AppState>> {
         },
         manager,
         AppSettings::default(),
+        crate::credentials_store::CredentialsStore::default(),
         None,
     ))))
 }
@@ -176,6 +180,7 @@ fn make_state_with_clipboard_receiver() -> (
             },
             manager,
             AppSettings::default(),
+            crate::credentials_store::CredentialsStore::default(),
             None,
         )))),
         clipboard_rx,
@@ -605,4 +610,144 @@ fn execute_script_provider_test_delegates_to_script_effect_runner() {
 
     assert!(result.success, "unexpected failure: {}", result.message);
     assert_eq!(result.preview.expect("preview").remaining, 7.0);
+}
+
+#[test]
+fn account_save_waits_in_background_and_failed_write_does_not_register() {
+    use crate::application::{AccountSubmission, SettingsModalState, SettingsTab};
+    use crate::models::AuthSource;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (state, jobs) = make_state_with_background_receiver();
+    let (entered, writing) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let wait = std::sync::Mutex::new(wait);
+    state.borrow_mut().settings_writer = SettingsWriter::spawn_for_test(move |settings| {
+        if !settings.provider.accounts.is_empty() {
+            let _ = entered.send(());
+            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(3));
+            return false;
+        }
+        true
+    });
+    let writer = state.borrow().settings_writer.handle().unwrap();
+    let oauth_dir = tempfile::tempdir().unwrap();
+    state.borrow_mut().test_oauth_dir = Some(oauth_dir.path().to_path_buf());
+    let mut caps = FakeCaps::default();
+    dispatch_with_full_context(
+        &state,
+        AppAction::BeginAddAccount(ProviderKind::Codex),
+        &mut caps,
+    );
+    caps.rendered = false;
+    dispatch_with_full_context(
+        &state,
+        AppAction::SubmitAccount(AccountSubmission {
+            label: "工作".into(),
+            source: AuthSource::OAuth,
+            token: None,
+            oauth_import: Some(
+                r#"{"type":"codex","email":"work@example.com","access_token":"at","refresh_token":"rt"}"#
+                    .into(),
+            ),
+        }),
+        &mut caps,
+    );
+    assert!(caps.rendered);
+    assert!(matches!(
+        state.borrow().session.settings_ui.modal,
+        SettingsModalState::AccountForm { saving: true, .. }
+    ));
+
+    let worker =
+        std::thread::spawn(move || execute_custom_provider_job(jobs.recv().unwrap(), &writer));
+    writing.recv_timeout(Duration::from_secs(3)).unwrap();
+    dispatch_with_full_context(
+        &state,
+        AppAction::SetSettingsTab(SettingsTab::Display),
+        &mut caps,
+    );
+    assert_eq!(
+        state.borrow().session.settings_ui.active_tab,
+        SettingsTab::Display
+    );
+    assert!(state.borrow().session.settings.provider.accounts.is_empty());
+    release.send(()).unwrap();
+    let action = worker.join().unwrap();
+    assert!(matches!(
+        action,
+        AppAction::AccountWriteFinished { result: Err(_), .. }
+    ));
+    // settings.json 失败时刚写入的 OAuth 文件必须已回滚清理。
+    assert!(std::fs::read_dir(oauth_dir.path())
+        .unwrap()
+        .next()
+        .is_none());
+    // 不用 dispatch_with_full_context：失败回执会发系统通知 effect，测试里不能真弹通知。
+    let effects = crate::application::reduce(&mut state.borrow_mut().session, action);
+    let state = state.borrow();
+    assert!(!state.session.account_write_pending);
+    assert!(state.session.settings.provider.accounts.is_empty());
+    assert_eq!(state.session.settings_ui.active_tab, SettingsTab::Display);
+    assert!(!effects.iter().any(|e| matches!(
+        e,
+        crate::application::AppEffect::Context(
+            crate::application::ContextEffect::PublishQuotaSnapshot
+        )
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        crate::application::AppEffect::Common(crate::application::CommonEffect::Notification(
+            crate::application::NotificationEffect::PlainI18n {
+                title_key: "provider.accounts.change_failed_title",
+                body_key: "provider.accounts.error_save",
+            }
+        ))
+    )));
+}
+
+#[test]
+fn shutdown_settles_completed_account_write_from_ledger_before_final_flush() {
+    use crate::application::AccountWrite;
+    use crate::models::{AuthSource, ProviderAccount};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    let state = make_state();
+    let persisted = Arc::new(Mutex::new(Vec::new()));
+    let persisted_clone = persisted.clone();
+    state.borrow_mut().settings_writer = SettingsWriter::spawn_for_test(move |settings| {
+        persisted_clone
+            .lock()
+            .unwrap()
+            .push(settings.provider.accounts.clone());
+        true
+    });
+
+    let account = ProviderAccount {
+        id: "work".into(),
+        provider: "kimi".into(),
+        label: Some("工作".into()),
+        source: AuthSource::Key,
+    };
+    let write = AccountWrite::Save {
+        account: account.clone(),
+        creating: true,
+        token: Some("fixture-key".into()),
+        oauth: None,
+    };
+    {
+        let mut s = state.borrow_mut();
+        s.session.account_write_pending = true;
+        s.custom_provider_results
+            .push(AppAction::AccountWriteFinished {
+                write: Box::new(write),
+                result: Ok(()),
+            });
+        s.shutdown_before(Instant::now() + Duration::from_millis(200));
+    }
+
+    let writes = persisted.lock().unwrap();
+    assert_eq!(writes.last(), Some(&vec![account]));
 }

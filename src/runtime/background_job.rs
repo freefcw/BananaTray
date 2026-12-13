@@ -30,9 +30,9 @@ impl WorkerResults {
     }
 }
 
-/// NewAPI 与脚本 Provider CRUD 所需的阻塞文件 I/O。
-#[derive(Debug)]
+/// Provider 管理所需的阻塞文件 I/O。
 pub(crate) enum CustomProviderJob {
+    Account(Box<super::effects::settings::AccountJob>),
     NewApi {
         effect: NewApiEffect,
         settings: DeferredSettingsFlush,
@@ -207,6 +207,10 @@ impl CustomProviderJob {
         let failure =
             |operation| CustomProviderLifecycleFailure::file_operation(operation, detail.clone());
         match self {
+            Self::Account(job) => AppAction::AccountWriteFinished {
+                write: job.write,
+                result: Err(crate::application::AccountError::Save),
+            },
             Self::NewApi {
                 effect:
                     NewApiEffect::SaveProvider {

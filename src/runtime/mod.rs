@@ -46,6 +46,7 @@ pub(crate) fn execute_custom_provider_job(
     settings_writer: &settings_writer::SettingsWriterHandle,
 ) -> AppAction {
     match job {
+        CustomProviderJob::Account(job) => job.execute(settings_writer),
         CustomProviderJob::NewApi { effect, settings } => {
             effects::newapi::execute(effect, settings, settings_writer)
         }

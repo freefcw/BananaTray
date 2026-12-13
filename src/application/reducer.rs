@@ -1,3 +1,4 @@
+mod accounts;
 mod debug;
 mod history;
 mod newapi;
@@ -42,6 +43,8 @@ pub fn reduce_at(
     time: ReductionTime,
 ) -> Vec<AppEffect> {
     let mut effects = Vec::new();
+    let had_active_oauth_login = session.settings_ui.modal.has_active_oauth_login();
+    let is_oauth_finished = matches!(action, AppAction::OAuthLoginFinished { .. });
     let token_query_update = match &action {
         AppAction::SettingsWindowOpened
         | AppAction::SaveProviderToken { .. }
@@ -61,6 +64,29 @@ pub fn reduce_at(
     }
 
     match action {
+        AppAction::BeginAddAccount(kind) => accounts::begin_add(session, kind, &mut effects),
+        AppAction::BeginEditAccount(id) => accounts::begin_edit(session, id, &mut effects),
+        AppAction::SubmitAccount(submission) => {
+            accounts::submit(session, submission, time.wall_ms, &mut effects)
+        }
+        AppAction::StartOAuthLogin { label } => {
+            accounts::start_oauth_login(session, label, &mut effects)
+        }
+        AppAction::CancelOAuthLogin => accounts::cancel_oauth_login(session, &mut effects),
+        AppAction::OAuthLoginUrlReady {
+            request_id,
+            auth_url,
+        } => accounts::oauth_login_url_ready(session, request_id, auth_url, &mut effects),
+        AppAction::OAuthLoginFinished { request_id, result } => {
+            accounts::oauth_login_finished(session, request_id, result, time.wall_ms, &mut effects)
+        }
+        AppAction::CancelAccountForm => accounts::cancel_form(session, &mut effects),
+        AppAction::BeginDeleteAccount(id) => accounts::begin_delete(session, id, &mut effects),
+        AppAction::ConfirmDeleteAccount(id) => accounts::delete(session, id, &mut effects),
+        AppAction::CancelDeleteAccount => accounts::cancel_delete(session, &mut effects),
+        AppAction::AccountWriteFinished { write, result } => {
+            accounts::finish(session, *write, result, time.wall_ms, &mut effects)
+        }
         AppAction::SelectNavTab(tab) => {
             settings::select_nav_tab(session, tab, time.wall_ms, &mut effects)
         }
@@ -336,6 +362,14 @@ pub fn reduce_at(
         AppAction::CancelDeleteScriptProvider => {
             script_provider::cancel_delete_script_provider(session, &mut effects)
         }
+    }
+
+    // 任何离开或取消等待中 OAuth 登录表单的路径都必须立即停止本地回调监听，释放固定端口。
+    if had_active_oauth_login
+        && !is_oauth_finished
+        && !session.settings_ui.modal.has_active_oauth_login()
+    {
+        effects.push(crate::application::SettingsEffect::CancelOAuthLogin.into());
     }
 
     token_input::sync_query(session, token_query_update, &mut effects);

@@ -5,6 +5,10 @@ use crate::providers::ProviderManagerHandle;
 use crate::refresh::{RefreshRequest, RefreshWorker};
 use log::debug;
 use std::path::PathBuf;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use super::SettingsWriter;
 use super::{
@@ -30,7 +34,7 @@ pub struct AppState {
     pub manager: ProviderManagerHandle,
     /// 向 RefreshCoordinator 发送请求的通道
     refresh_worker: RefreshWorker,
-    /// 向专用阻塞线程发送 NewAPI / Script Provider CRUD 文件 I/O。
+    /// 向专用阻塞线程发送账号 / NewAPI / Script Provider CRUD 文件 I/O。
     pub(crate) custom_provider_tx: PersistentJobSender<CustomProviderJob>,
     /// worker 已完成但前台 reducer 尚未结算的持久事务结果。
     pub(crate) custom_provider_results: WorkerResults,
@@ -45,6 +49,10 @@ pub struct AppState {
     pub(crate) token_input_results: WorkerResults,
     pub(crate) token_input_wake_tx: smol::channel::Sender<()>,
     token_input_wake_rx: Option<smol::channel::Receiver<()>>,
+    /// 当前活跃的 OAuth 浏览器登录取消标志（退出或离开表单时置位，释放固定回环端口）。
+    pub(crate) oauth_login_cancel: Option<Arc<AtomicBool>>,
+    #[cfg(test)]
+    pub(crate) test_oauth_dir: Option<PathBuf>,
     /// 设置文件 debounce 写入器（所有持久化统一通过此句柄串行化）
     pub(crate) settings_writer: SettingsWriter,
     /// 日志文件路径（Debug Tab 展示用）
@@ -60,6 +68,7 @@ impl AppState {
         workers: AppWorkers,
         manager: ProviderManagerHandle,
         settings: AppSettings,
+        account_credentials: crate::credentials_store::CredentialsStore,
         log_path: Option<PathBuf>,
     ) -> Self {
         debug!(target: "app", "initializing AppState");
@@ -67,18 +76,7 @@ impl AppState {
             .snapshot()
             .initial_statuses(&settings.provider.accounts);
         let mut session = AppSession::new(settings, providers);
-        session.account_credentials =
-            crate::credentials_store::load(&crate::credentials_store::credentials_path());
-        // 手改 settings.json 删了账号后，credentials.json 残留的密钥在启动时清掉。
-        // 只保留 Key 来源账号：ConfigDir 账号的凭据在目录内，托管 token 无需留存。
-        let configured_keys =
-            crate::models::key_account_id_keys(&session.settings.provider.accounts);
-        if session.account_credentials.retain(&configured_keys) {
-            let path = crate::credentials_store::credentials_path();
-            if let Err(err) = crate::credentials_store::save(&path, &session.account_credentials) {
-                log::warn!(target: "settings", "credentials.json 清理后保存失败: {}", err);
-            }
-        }
+        session.account_credentials = account_credentials;
         let (history_tx, history_rx) = PersistentJobSender::unbounded();
         let (token_input_wake_tx, token_input_wake_rx) = smol::channel::unbounded();
         debug!(
@@ -101,6 +99,9 @@ impl AppState {
             token_input_results: WorkerResults::default(),
             token_input_wake_tx,
             token_input_wake_rx: Some(token_input_wake_rx),
+            oauth_login_cancel: None,
+            #[cfg(test)]
+            test_oauth_dir: None,
             settings_writer: SettingsWriter::spawn(),
             log_path,
             #[cfg(target_os = "linux")]
@@ -116,6 +117,13 @@ impl AppState {
 
     pub(crate) fn take_token_input_receiver(&mut self) -> Option<smol::channel::Receiver<()>> {
         self.token_input_wake_rx.take()
+    }
+
+    /// 取消正在等待浏览器回调的 OAuth 登录流程（若存在），立即释放回环端口。
+    pub(crate) fn cancel_oauth_login(&mut self) {
+        if let Some(cancel) = self.oauth_login_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
     }
 
     /// 向 RefreshCoordinator 发送请求（非阻塞）。
@@ -154,6 +162,7 @@ impl AppState {
     /// refresh / script-test / custom-provider worker 共享退出 deadline；CRUD 超时 detach
     /// 不保证未完成事务结算，settings writer 随后持久化已结算的领域状态。
     pub(crate) fn shutdown_before(&mut self, deadline: std::time::Instant) {
+        self.cancel_oauth_login();
         self.token_input_wake_tx.close();
         self.refresh_worker.request_shutdown();
         self.custom_provider_tx.close();

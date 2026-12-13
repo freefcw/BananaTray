@@ -11,7 +11,7 @@ pub(super) mod newapi;
 mod notification;
 mod refresh;
 pub(super) mod script_provider;
-mod settings;
+pub(super) mod settings;
 mod token_input;
 
 pub(super) fn run_common_effect(

@@ -207,8 +207,9 @@ pub struct AppSession {
     /// 而新 registry 是异步加载的，保存当下直接刷新会用到旧凭证。
     pub refresh_after_reload: std::collections::HashSet<ProviderId>,
     /// BananaTray 托管密钥存储（credentials.json 的内存镜像）。
-    /// `Key` 来源账号的 token 按实例 id_key 存取；保存时经 PersistCredentials 落盘。
+    /// `Key` 来源账号的 token 按实例 id_key 存取；账号写入任务落盘成功后才更新此镜像。
     pub account_credentials: crate::credentials_store::CredentialsStore,
+    pub account_write_pending: bool,
 }
 
 impl AppSession {
@@ -239,6 +240,7 @@ impl AppSession {
             overview_expanded: Default::default(),
             expanded_history_charts: Default::default(),
             refresh_after_reload: Default::default(),
+            account_write_pending: false,
             account_credentials: crate::credentials_store::CredentialsStore::default(),
         }
     }
@@ -436,6 +438,7 @@ fn build_initial_settings_ui_state(
         token_editing_provider: None,
         token_input_query: TokenInputQueryState::default(),
         modal: SettingsModalState::Idle,
+        oauth_login_request_id: 0,
         script_provider_testing: false,
         script_provider_test_request_id: 0,
         script_provider_pending_test_request_id: None,
@@ -574,6 +577,8 @@ pub struct SettingsUiState {
     /// `confirming_remove_provider` / `confirming_delete_newapi` 等字段折叠成
     /// 单一 enum，使"模式互斥"成为类型层不变量。
     pub modal: SettingsModalState,
+    /// OAuth 浏览器登录请求序号，用于忽略取消或切走表单后迟到的回调结果。
+    pub oauth_login_request_id: u64,
     /// 脚本测试是否正在后台执行
     pub script_provider_testing: bool,
     /// 脚本测试请求序号，用于忽略过期异步结果
@@ -716,6 +721,21 @@ impl SettingsUiState {
 ///   "新增"和"编辑回填数据缺失"在类型层就不可混淆。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum SettingsModalState {
+    AccountForm {
+        kind: crate::models::ProviderKind,
+        id: Option<ProviderId>,
+        from_picker: bool,
+        saving: bool,
+        oauth_login_request_id: Option<u64>,
+        oauth_login_label: String,
+        oauth_login_url: Option<String>,
+        error: Option<super::AccountError>,
+    },
+    ConfirmingDeleteAccount {
+        id: ProviderId,
+        deleting: bool,
+        error: Option<super::AccountError>,
+    },
     /// 默认：显示当前 `selected_provider` 的详情面板。
     #[default]
     Idle,
@@ -754,6 +774,25 @@ impl SettingsModalState {
     /// 当前是否正在展示 "添加 Provider" 选择列表。
     pub fn is_adding_provider(&self) -> bool {
         matches!(self, Self::AddingProvider)
+    }
+
+    /// 当前是否处于账号表单或账号删除确认 / 失败态。
+    pub fn is_account_modal(&self) -> bool {
+        matches!(
+            self,
+            Self::AccountForm { .. } | Self::ConfirmingDeleteAccount { .. }
+        )
+    }
+
+    /// 当前是否正在等待 OAuth 浏览器登录回调。
+    pub fn has_active_oauth_login(&self) -> bool {
+        matches!(
+            self,
+            Self::AccountForm {
+                oauth_login_request_id: Some(_),
+                ..
+            }
+        )
     }
 
     /// 是否正在确认"从 sidebar 移除当前 Provider"。

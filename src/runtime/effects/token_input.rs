@@ -161,6 +161,7 @@ mod tests {
             },
             manager,
             AppSettings::default(),
+            crate::credentials_store::CredentialsStore::default(),
             None,
         );
         state.settings_writer = crate::runtime::SettingsWriter::spawn_for_test(|_| true);

@@ -49,6 +49,7 @@ pub(super) fn set_provider_detail_tab(
         SettingsModalState::ConfirmingClearProviderHistory
             | SettingsModalState::ConfirmingDeleteNewApi
             | SettingsModalState::ConfirmingDeleteScriptProvider
+            | SettingsModalState::ConfirmingDeleteAccount { .. }
     ) {
         session.settings_ui.modal = SettingsModalState::Idle;
     }

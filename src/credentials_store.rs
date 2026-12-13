@@ -1,9 +1,8 @@
 //! `credentials.json` — BananaTray 托管密钥的持久化存储。
 //!
 //! 与 `settings.json` 分离：settings 存用户偏好（可读可备份），
-//! credentials 存账号密钥（文件权限 0600，原子写入）。
-//! 目前只承载 `AuthSource::Key` 账号实例的 token；
-//! 后续应用内 OAuth 的 access/refresh token 也写入这里。
+//! credentials 存 `AuthSource::Key` 账号实例的密钥（文件权限 0600，原子写入）。
+//! `AuthSource::OAuth` 账号则以 CPA 兼容单账号 JSON 独立存放于 `auth/` 目录。
 
 use crate::platform::atomic_file::write_private_file_atomically;
 use serde::{Deserialize, Serialize};
@@ -87,6 +86,23 @@ pub fn credentials_path() -> PathBuf {
     crate::platform::paths::app_config_dir().join("credentials.json")
 }
 
+/// 启动加载托管密钥并按当前账号配置修剪：手改 settings.json 删了账号、
+/// 或把账号改回 OAuth 来源后，残留的密钥在启动时清掉并落盘。
+pub fn load_for_accounts(
+    path: &Path,
+    accounts: &[crate::models::ProviderAccount],
+) -> CredentialsStore {
+    let mut store = load(path);
+    // 只保留 Key 来源账号：OAuth 账号的凭据在 auth/ 独立文件中，托管 token 无需留存。
+    let configured_keys = crate::models::key_account_id_keys(accounts);
+    if store.retain(&configured_keys) {
+        if let Err(err) = save(path, &store) {
+            log::warn!(target: "settings", "credentials.json 清理后保存失败: {}", err);
+        }
+    }
+    store
+}
+
 /// 加载 credentials.json；文件缺失或损坏时返回空 store
 /// （损坏不打断启动——最坏后果是 Key 账号报"密钥缺失"，而非全部设置回退）。
 /// 损坏文件会被备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，
@@ -100,7 +116,7 @@ pub fn load(path: &Path) -> CredentialsStore {
         Ok(store) => store.normalized(),
         Err(err) => {
             // 与 settings.json 同一语义：备份损坏现场供人工恢复，
-            // 避免后续 PersistCredentials 把空存储写回、彻底覆盖原始密钥。
+            // 避免后续保存把空存储写回、彻底覆盖原始密钥。
             let backup = crate::settings_store::backup_corrupt_file_at(path);
             log::warn!(
                 target: "settings",

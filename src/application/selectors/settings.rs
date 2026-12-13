@@ -70,7 +70,27 @@ pub fn settings_providers_tab_view_state(session: &AppSession) -> SettingsProvid
         })
         .collect();
 
+    let account_providers = session
+        .provider_store
+        .providers
+        .iter()
+        .filter(|p| p.provider_id.is_builtin() && !p.extra_auth_methods.is_empty())
+        .map(account_picker_item)
+        .collect();
+    let hidden_accounts = session
+        .provider_store
+        .providers
+        .iter()
+        .filter(|p| {
+            p.provider_id.is_account() && !session.settings.provider.is_in_sidebar(&p.provider_id)
+        })
+        .map(account_picker_item)
+        .collect();
+
     SettingsProvidersTabViewState {
+        account_providers,
+        hidden_accounts,
+        account_write_pending: session.account_write_pending,
         items,
         detail: settings_provider_detail_view_state(session, selected),
         right_pane: settings_provider_right_pane_view_state(session),
@@ -80,11 +100,53 @@ pub fn settings_providers_tab_view_state(session: &AppSession) -> SettingsProvid
 
 // ── 内部 Helper ─────────────────────────────────────────────
 
+fn account_picker_item(provider: &ProviderStatus) -> AvailableProviderItem {
+    AvailableProviderItem {
+        id: provider.provider_id.clone(),
+        icon: provider.icon_asset().to_string(),
+        display_name: provider.display_label().to_string(),
+    }
+}
+
 fn settings_provider_right_pane_view_state(
     session: &AppSession,
 ) -> SettingsProviderRightPaneViewState {
     let form_identity = session.settings_ui.modal.form_identity();
     match &session.settings_ui.modal {
+        SettingsModalState::AccountForm {
+            kind,
+            id,
+            saving,
+            oauth_login_request_id,
+            oauth_login_url,
+            error,
+            ..
+        } => {
+            let account = id
+                .as_ref()
+                .and_then(|id| session.settings.provider.account_by_id(id));
+            SettingsProviderRightPaneViewState::AccountForm(AccountFormViewState {
+                kind: *kind,
+                id: id.clone(),
+                provider_name: session
+                    .provider_store
+                    .find_by_id(&ProviderId::BuiltIn(*kind))
+                    .map(|provider| provider.display_label().to_string())
+                    .unwrap_or_default(),
+                label: account.map(|a| a.display_label()).unwrap_or_default(),
+                source: account.map(|a| a.source.clone()),
+                methods: account_methods(session, *kind),
+                has_token: account
+                    .is_some_and(|a| session.account_credentials.token_for(&a.id_key()).is_some()),
+                saving: *saving,
+                oauth_login_waiting: oauth_login_request_id.is_some(),
+                oauth_login_url: oauth_login_url.clone(),
+                error: *error,
+            })
+        }
+        SettingsModalState::ConfirmingDeleteAccount { .. } => {
+            SettingsProviderRightPaneViewState::Detail
+        }
         SettingsModalState::AddingProvider => SettingsProviderRightPaneViewState::ProviderPicker,
         SettingsModalState::AddingNewApi => SettingsProviderRightPaneViewState::NewApiForm {
             identity: form_identity
@@ -184,7 +246,62 @@ fn settings_provider_detail_view_state(
     let quota_thresholds = provider_quota_threshold_units(session, id, provider, &effective_rules);
     let info = settings_provider_info_view_state(provider, is_enabled, &subtitle);
 
+    let methods = if id.is_builtin() || id.is_account() {
+        account_methods(session, id.kind())
+    } else {
+        Vec::new()
+    };
+    let item = |account_id: ProviderId, label, method| SettingsProviderAccountItem {
+        enabled: session.settings.provider.is_enabled(&account_id),
+        in_sidebar: session.settings.provider.is_in_sidebar(&account_id),
+        id: account_id,
+        label,
+        method,
+    };
+    let extra_accounts: Vec<SettingsProviderAccountItem> = if id.is_builtin() || id.is_account() {
+        session
+            .settings
+            .provider
+            .accounts
+            .iter()
+            .filter(|account| account.provider == id.kind().id_key())
+            .filter_map(|account| {
+                Some(item(
+                    account.provider_id()?,
+                    account.display_label(),
+                    Some(account.source.method()),
+                ))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let accounts = if methods.is_empty() && extra_accounts.is_empty() {
+        Vec::new()
+    } else {
+        let default = item(
+            ProviderId::BuiltIn(id.kind()),
+            t!("provider.accounts.default").to_string(),
+            None,
+        );
+        std::iter::once(default).chain(extra_accounts).collect()
+    };
+    let (confirming_delete_account, deleting_account, account_delete_error) =
+        match &session.settings_ui.modal {
+            SettingsModalState::ConfirmingDeleteAccount {
+                id: target,
+                deleting,
+                error,
+            } if target == id => (true, *deleting, *error),
+            _ => (false, false, None),
+        };
     SettingsProviderDetailViewState {
+        account_methods: methods,
+        accounts,
+        account_write_pending: session.account_write_pending,
+        confirming_delete_account,
+        deleting_account,
+        account_delete_error,
         id: id.clone(),
         icon,
         display_name,
@@ -218,6 +335,14 @@ fn settings_provider_detail_view_state(
         quota_visibility,
         history: settings_provider_history_view_state(session, id),
     }
+}
+
+fn account_methods(session: &AppSession, kind: ProviderKind) -> Vec<crate::models::AuthMethod> {
+    session
+        .provider_store
+        .find_by_id(&ProviderId::BuiltIn(kind))
+        .map(|p| p.extra_auth_methods.clone())
+        .unwrap_or_default()
 }
 
 fn token_input_display_state(session: &AppSession, id: &ProviderId) -> TokenInputDisplayState {

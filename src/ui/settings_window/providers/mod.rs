@@ -69,7 +69,9 @@ impl SettingsView {
             SettingsProviderRightPaneViewState::ProviderPicker => {
                 self.render_provider_picker(&view_state.available_providers, theme, cx)
             }
-            SettingsProviderRightPaneViewState::Detail => {
+            // 账号领域流先落地；正式账号表单在后续 UI 提交接入。
+            SettingsProviderRightPaneViewState::AccountForm(_)
+            | SettingsProviderRightPaneViewState::Detail => {
                 self.render_provider_detail_panel(&view_state.detail, theme, window, cx)
             }
         };

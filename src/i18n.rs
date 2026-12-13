@@ -295,6 +295,14 @@ mod tests {
             "script_provider.delete_failed_body",
             "script_provider.load_failed_title",
             "script_provider.load_failed_body",
+            "provider.accounts.error_invalid",
+            "provider.accounts.error_token",
+            "provider.accounts.error_oauth_import",
+            "provider.accounts.error_oauth_provider_mismatch",
+            "provider.accounts.error_oauth_port_busy",
+            "provider.accounts.error_oauth_failed",
+            "provider.accounts.error_save",
+            "provider.accounts.change_failed_title",
         ] {
             keys.insert(key.to_string());
         }

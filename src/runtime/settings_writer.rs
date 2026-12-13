@@ -6,9 +6,9 @@
 //! - `schedule()` — 异步 debounce 写入，合并短时间内的多次请求
 //! - `flush()` — 同步写入，立即落盘并返回结果（会打断未落盘的 debounce 窗口）
 
-use crate::models::AppSettings;
 use crate::settings_store;
 use crate::utils::BoundedThreadOwner;
+use crate::{application::AccountWrite, models::AppSettings};
 use log::{debug, warn};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -20,6 +20,12 @@ const DEFAULT_DEBOUNCE: Duration = crate::timing::SETTINGS_WRITE_DEBOUNCE;
 enum WriteCmd {
     /// 异步 debounce 写入：合并窗口内的多次调用，只写最后一份
     Schedule(AppSettings),
+    AccountApplied(AppSettings),
+    Account {
+        settings: AppSettings,
+        change: Box<AccountWrite>,
+        reply: mpsc::Sender<bool>,
+    },
     /// 同步写入：立即落盘，通过 reply channel 返回成功/失败
     Flush(AppSettings, mpsc::Sender<bool>),
     /// 完成当前 pending snapshot 的最终写入后退出。
@@ -55,6 +61,45 @@ pub(crate) struct SettingsWriterHandle {
 }
 
 impl SettingsWriterHandle {
+    pub(crate) fn write_account(&self, fallback: AppSettings, change: &AccountWrite) -> bool {
+        let (reply, rx) = mpsc::channel();
+        {
+            let snapshots = self
+                .snapshots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let settings = snapshots
+                .latest_committed
+                .as_ref()
+                .map(|snapshot| snapshot.settings.clone())
+                .unwrap_or(fallback);
+            // 写盘线程不需要 token / oauth 载荷：落盘的设置变更只携带账号元数据。
+            let settings_change = match change {
+                AccountWrite::Save {
+                    account, creating, ..
+                } => AccountWrite::Save {
+                    account: account.clone(),
+                    creating: *creating,
+                    token: None,
+                    oauth: None,
+                },
+                AccountWrite::Delete(id) => AccountWrite::Delete(id.clone()),
+            };
+            if self
+                .tx
+                .send(WriteCmd::Account {
+                    settings,
+                    change: Box::new(settings_change),
+                    reply,
+                })
+                .is_err()
+            {
+                return false;
+            }
+        }
+        await_flush(Some(rx))
+    }
+
     pub(crate) fn flush_deferred(&self, deferred: DeferredSettingsFlush) -> bool {
         let reply_rx = {
             let mut snapshots = self
@@ -119,6 +164,17 @@ impl SettingsWriter {
         let snapshot = snapshots.commit(settings);
         if let Err(e) = tx.send(WriteCmd::Schedule(snapshot.settings)) {
             warn!(target: "settings", "settings-writer channel closed: {e}");
+        }
+    }
+
+    pub(crate) fn account_applied(&self, settings: AppSettings) {
+        if let Some(tx) = &self.tx {
+            let mut snapshots = self
+                .snapshots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let snapshot = snapshots.commit(settings);
+            let _ = tx.send(WriteCmd::AccountApplied(snapshot.settings));
         }
     }
 
@@ -287,59 +343,58 @@ fn run_loop(
     debounce: Duration,
     persist_fn: &dyn Fn(&AppSettings) -> bool,
 ) {
+    let mut pending: Option<AppSettings> = None;
+    // 写盘成功到前台收到回执之间，普通保存可能仍带着旧账号列表。
+    let mut account_change: Option<Box<AccountWrite>> = None;
+    let persist = |mut settings: AppSettings, change: Option<&AccountWrite>| {
+        if let Some(change) = change {
+            change.apply_settings(&mut settings);
+        }
+        persist_fn(&settings)
+    };
     loop {
-        // 阻塞等待第一条命令
-        let cmd = match rx.recv() {
-            Ok(cmd) => cmd,
-            Err(_) => {
-                debug!(target: "settings", "settings-writer channel closed, exiting");
-                return;
-            }
+        let cmd = if pending.is_some() {
+            rx.recv_timeout(debounce)
+        } else {
+            rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
         };
-
         match cmd {
-            WriteCmd::Shutdown => {
-                debug!(target: "settings", "settings-writer shutdown requested");
-                return;
+            Ok(WriteCmd::Schedule(settings)) => pending = Some(settings),
+            Ok(WriteCmd::AccountApplied(settings)) => {
+                account_change = None;
+                // 仅当存在尚未落盘的 debounce 快照时才替换为合入后的设置，
+                // 避免 WriteCmd::Account / Flush 已写盘后多触发一次冗余 fsync。
+                if pending.is_some() {
+                    pending = Some(settings);
+                }
             }
-            WriteCmd::Flush(settings, reply) => {
-                let ok = persist_fn(&settings);
+            Ok(WriteCmd::Flush(settings, reply)) => {
+                pending = None;
+                let _ = reply.send(persist(settings, account_change.as_deref()));
+            }
+            Ok(WriteCmd::Account {
+                settings,
+                change,
+                reply,
+            }) => {
+                let ok = persist(settings, Some(&change));
+                if ok {
+                    pending = None;
+                    account_change = Some(change);
+                }
                 let _ = reply.send(ok);
             }
-            WriteCmd::Schedule(mut latest) => {
-                // 进入 debounce 窗口，持续消费直到超时或收到 Flush
-                loop {
-                    match rx.recv_timeout(debounce) {
-                        Ok(WriteCmd::Schedule(newer)) => {
-                            // 合并：用更新的快照覆盖，重置计时
-                            latest = newer;
-                        }
-                        Ok(WriteCmd::Flush(settings, reply)) => {
-                            // Flush 打断 debounce：丢弃挂起的 Schedule 快照，
-                            // 直接写入 Flush 携带的（更新的）快照
-                            let ok = persist_fn(&settings);
-                            let _ = reply.send(ok);
-                            break;
-                        }
-                        Ok(WriteCmd::Shutdown) => {
-                            persist_fn(&latest);
-                            debug!(target: "settings", "settings-writer: final flush before exit");
-                            return;
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            // 窗口期结束，写盘
-                            debug!(target: "settings", "settings-writer: debounce elapsed, persisting");
-                            persist_fn(&latest);
-                            break;
-                        }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            // Channel 关闭，写入最后一份后退出
-                            persist_fn(&latest);
-                            debug!(target: "settings", "settings-writer: final flush before exit");
-                            return;
-                        }
-                    }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(settings) = pending.take() {
+                    debug!(target: "settings", "settings-writer: debounce elapsed, persisting");
+                    persist(settings, account_change.as_deref());
                 }
+            }
+            Ok(WriteCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(settings) = pending.take() {
+                    persist(settings, account_change.as_deref());
+                }
+                return;
             }
         }
     }
@@ -607,5 +662,97 @@ mod tests {
 
         let r = records.lock().unwrap();
         assert_eq!(*r, vec![99]);
+    }
+
+    #[test]
+    fn account_write_merges_previous_and_later_settings_until_acknowledged() {
+        use crate::models::{AuthSource, ProviderAccount};
+        let (record, written) = mpsc::channel();
+        let mut writer = SettingsWriter::spawn_for_test(move |settings| {
+            record
+                .send((
+                    settings.system.refresh_interval_mins,
+                    settings.provider.accounts.len(),
+                ))
+                .unwrap();
+            true
+        });
+        writer.schedule(make_settings(11));
+        let change = AccountWrite::Save {
+            account: ProviderAccount {
+                id: "work".into(),
+                provider: "kimi".into(),
+                label: None,
+                source: AuthSource::Key,
+            },
+            creating: true,
+            token: None,
+            oauth: None,
+        };
+        assert!(writer
+            .handle()
+            .unwrap()
+            .write_account(make_settings(5), &change));
+        assert_eq!(
+            written.recv_timeout(Duration::from_secs(3)).unwrap(),
+            (11, 1)
+        );
+        // 模拟回执还在队列中，前台先写了新的刷新间隔。
+        assert!(writer.flush(make_settings(17)));
+        assert_eq!(
+            written.recv_timeout(Duration::from_secs(3)).unwrap(),
+            (17, 1)
+        );
+        let mut acknowledged = make_settings(17);
+        change.apply_settings(&mut acknowledged);
+        writer.account_applied(acknowledged);
+        // flush 已将 (17, 1) 落盘且无未写 debounce 快照，account_applied 不应再触发冗余写入。
+        writer.shutdown_and_join();
+        assert!(written.try_recv().is_err());
+    }
+
+    #[test]
+    fn account_applied_updates_pending_schedule_without_dropping_account() {
+        use crate::models::{AuthSource, ProviderAccount};
+        let (record, written) = mpsc::channel();
+        let mut writer = SettingsWriter::spawn_for_test(move |settings| {
+            record
+                .send((
+                    settings.system.refresh_interval_mins,
+                    settings.provider.accounts.len(),
+                ))
+                .unwrap();
+            true
+        });
+        let change = AccountWrite::Save {
+            account: ProviderAccount {
+                id: "work".into(),
+                provider: "kimi".into(),
+                label: None,
+                source: AuthSource::Key,
+            },
+            creating: true,
+            token: None,
+            oauth: None,
+        };
+        assert!(writer
+            .handle()
+            .unwrap()
+            .write_account(make_settings(5), &change));
+        assert_eq!(
+            written.recv_timeout(Duration::from_secs(3)).unwrap(),
+            (5, 1)
+        );
+        // 回执到达前用户又提交了一次未落盘的 debounce 修改。
+        writer.schedule(make_settings(19));
+        let mut acknowledged = make_settings(19);
+        change.apply_settings(&mut acknowledged);
+        writer.account_applied(acknowledged);
+        writer.shutdown_and_join();
+        assert_eq!(
+            written.recv_timeout(Duration::from_secs(3)).unwrap(),
+            (19, 1)
+        );
+        assert!(written.try_recv().is_err());
     }
 }

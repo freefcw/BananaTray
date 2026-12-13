@@ -1125,3 +1125,50 @@ fn settings_provider_detail_tab_switches_and_normalizes_for_non_monitorable() {
         ProviderDetailTab::Settings
     );
 }
+
+#[test]
+fn settings_accounts_selector_exposes_picker_delete_state_and_legacy_accounts() {
+    use crate::application::{AccountError, SettingsModalState};
+    use crate::models::{AuthMethod, AuthSource, ProviderAccount};
+
+    let mut settings = AppSettings::default();
+    let legacy_id = ProviderId::Account(ProviderKind::Amp, "legacy".into());
+    settings.provider.accounts.push(ProviderAccount {
+        id: "legacy".into(),
+        provider: "amp".into(),
+        label: Some("Legacy".into()),
+        source: AuthSource::Key,
+    });
+    settings.provider.register_discovered_accounts();
+    settings.provider.remove_from_sidebar(&legacy_id);
+
+    let mut codex = make_provider(ProviderKind::Codex, ConnectionStatus::Disconnected);
+    codex.extra_auth_methods = vec![AuthMethod::OAuth];
+    let amp = make_provider(ProviderKind::Amp, ConnectionStatus::Disconnected);
+    let legacy_status = ProviderStatus::new(legacy_id.clone(), amp.metadata.clone());
+
+    let mut session = AppSession::new(settings, vec![codex, amp, legacy_status]);
+    session.account_write_pending = true;
+    session.settings_ui.selected_provider = legacy_id.clone();
+    session.settings_ui.modal = SettingsModalState::ConfirmingDeleteAccount {
+        id: legacy_id.clone(),
+        deleting: true,
+        error: Some(AccountError::Save),
+    };
+
+    let tab = settings_providers_tab_view_state(&session);
+    assert!(tab.account_write_pending);
+    assert_eq!(tab.account_providers.len(), 1);
+    assert_eq!(tab.account_providers[0].id, pid(ProviderKind::Codex));
+    assert_eq!(tab.hidden_accounts.len(), 1);
+    assert_eq!(tab.hidden_accounts[0].id, legacy_id);
+
+    // 即使 Provider 自身 extra_auth_methods 为空，已有遗留账号仍须出现在 detail.accounts 中。
+    assert!(tab.detail.account_methods.is_empty());
+    assert_eq!(tab.detail.accounts.len(), 2);
+    assert_eq!(tab.detail.accounts[1].id, legacy_id);
+    assert!(tab.detail.account_write_pending);
+    assert!(tab.detail.confirming_delete_account);
+    assert!(tab.detail.deleting_account);
+    assert_eq!(tab.detail.account_delete_error, Some(AccountError::Save));
+}

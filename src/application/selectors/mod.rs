@@ -248,6 +248,9 @@ pub struct RateLimitResetSectionView {
 
 #[derive(Debug, Clone)]
 pub struct SettingsProvidersTabViewState {
+    pub account_providers: Vec<AvailableProviderItem>,
+    pub hidden_accounts: Vec<AvailableProviderItem>,
+    pub account_write_pending: bool,
     pub items: Vec<SettingsProviderListItemViewState>,
     pub detail: SettingsProviderDetailViewState,
     pub right_pane: SettingsProviderRightPaneViewState,
@@ -257,6 +260,7 @@ pub struct SettingsProvidersTabViewState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsProviderRightPaneViewState {
+    AccountForm(AccountFormViewState),
     Detail,
     ProviderPicker,
     NewApiForm {
@@ -269,6 +273,30 @@ pub enum SettingsProviderRightPaneViewState {
         testing: bool,
         test_result: Option<ScriptProviderTestResult>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountFormViewState {
+    pub kind: crate::models::ProviderKind,
+    pub id: Option<ProviderId>,
+    pub provider_name: String,
+    pub label: String,
+    pub source: Option<crate::models::AuthSource>,
+    pub methods: Vec<crate::models::AuthMethod>,
+    pub has_token: bool,
+    pub saving: bool,
+    pub oauth_login_waiting: bool,
+    pub oauth_login_url: Option<String>,
+    pub error: Option<super::AccountError>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SettingsProviderAccountItem {
+    pub id: ProviderId,
+    pub label: String,
+    pub method: Option<crate::models::AuthMethod>,
+    pub enabled: bool,
+    pub in_sidebar: bool,
 }
 
 /// 可添加到 sidebar 的 Provider 项
@@ -297,6 +325,12 @@ pub struct QuotaThresholdUnitViewState {
 
 #[derive(Debug, Clone)]
 pub struct SettingsProviderDetailViewState {
+    pub account_methods: Vec<crate::models::AuthMethod>,
+    pub accounts: Vec<SettingsProviderAccountItem>,
+    pub account_write_pending: bool,
+    pub confirming_delete_account: bool,
+    pub deleting_account: bool,
+    pub account_delete_error: Option<super::AccountError>,
     pub id: ProviderId,
     pub icon: String,
     pub display_name: String,

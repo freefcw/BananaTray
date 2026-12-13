@@ -40,6 +40,7 @@ pub(super) fn make_state() -> Rc<RefCell<AppState>> {
         },
         manager,
         AppSettings::default(),
+        crate::credentials_store::CredentialsStore::default(),
         None,
     )));
     state.borrow_mut().settings_writer = SettingsWriter::spawn_for_test(|_| true);

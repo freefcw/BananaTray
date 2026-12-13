@@ -9,8 +9,49 @@ use crate::models::{
 use crate::refresh::{RefreshEvent, RefreshReason};
 use std::path::PathBuf;
 
+pub struct AccountSubmission {
+    pub label: String,
+    pub source: crate::models::AuthSource,
+    pub token: Option<String>,
+    /// CPA 兼容 OAuth JSON 文本或文件路径（`AuthSource::OAuth` 手动导入时使用）。
+    pub oauth_import: Option<String>,
+}
+
+impl std::fmt::Debug for AccountSubmission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountSubmission").finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug)]
 pub enum AppAction {
+    BeginAddAccount(crate::models::ProviderKind),
+    BeginEditAccount(ProviderId),
+    SubmitAccount(AccountSubmission),
+    /// 在当前打开的账号表单中发起应用内 OAuth PKCE 浏览器登录。
+    StartOAuthLogin {
+        label: String,
+    },
+    /// 取消当前等待中的 OAuth 浏览器登录，立即释放本地回环回调端口。
+    CancelOAuthLogin,
+    /// 后台 OAuth 回环监听就绪并拉起浏览器后回传授权链接（供用户复制到无痕窗 / 其他 Profile）。
+    OAuthLoginUrlReady {
+        request_id: u64,
+        auth_url: String,
+    },
+    /// 后台 OAuth 浏览器登录流程结束。
+    OAuthLoginFinished {
+        request_id: u64,
+        result: Result<Box<crate::oauth::CpaOAuthRecord>, crate::oauth::OAuthFlowError>,
+    },
+    CancelAccountForm,
+    BeginDeleteAccount(ProviderId),
+    ConfirmDeleteAccount(ProviderId),
+    CancelDeleteAccount,
+    AccountWriteFinished {
+        write: Box<super::AccountWrite>,
+        result: Result<(), super::AccountError>,
+    },
     SelectNavTab(NavTab),
     SetSettingsTab(SettingsTab),
     SettingsWindowOpened,
@@ -212,7 +253,10 @@ impl AppAction {
     /// 编译器会要求同步更新这条异步生命周期契约。
     pub(crate) fn preserves_custom_provider_form_context(&self) -> bool {
         match self {
-            Self::SettingsWindowOpened
+            Self::AccountWriteFinished { .. }
+            | Self::OAuthLoginUrlReady { .. }
+            | Self::OAuthLoginFinished { .. }
+            | Self::SettingsWindowOpened
             | Self::SettingsWindowClosed
             | Self::RefreshTokenInputState
             | Self::TokenInputStateResolved { .. }
@@ -228,7 +272,16 @@ impl AppAction {
             | Self::GlobalHotkeyApplyFinished { .. }
             | Self::ApplyHistoryRetention
             | Self::QuotaHistoryLoaded { .. } => true,
-            Self::SelectNavTab(_)
+            Self::BeginAddAccount(_)
+            | Self::BeginEditAccount(_)
+            | Self::SubmitAccount(_)
+            | Self::StartOAuthLogin { .. }
+            | Self::CancelOAuthLogin
+            | Self::CancelAccountForm
+            | Self::BeginDeleteAccount(_)
+            | Self::ConfirmDeleteAccount(_)
+            | Self::CancelDeleteAccount
+            | Self::SelectNavTab(_)
             | Self::SetSettingsTab(_)
             | Self::SelectSettingsProvider(_)
             | Self::SetProviderDetailTab(_)

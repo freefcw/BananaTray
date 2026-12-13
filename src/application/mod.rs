@@ -1,4 +1,6 @@
+mod accounts;
 mod action;
+pub use accounts::{AccountError, AccountOAuthPayload, AccountWrite};
 pub(crate) mod effect;
 pub(crate) mod newapi_ops;
 mod quota_alert;
@@ -7,7 +9,7 @@ pub(crate) mod script_provider_ops;
 mod selectors;
 pub(crate) mod state;
 
-pub use action::{AppAction, DebugNotificationKind, SettingChange};
+pub use action::{AccountSubmission, AppAction, DebugNotificationKind, SettingChange};
 pub use effect::{
     AppEffect, CommonEffect, ContextEffect, DebugEffect, NewApiEffect, NotificationEffect,
     RefreshEffect, ScriptProviderEffect, SettingsEffect, TrayIconRequest,
@@ -22,18 +24,20 @@ pub use selectors::{
     build_debug_info_text, build_issue_report, build_issue_url, debug_tab_view_state,
     format_debug_console_logs, header_view_state, history_hover_hit, history_hover_lines,
     hover_chip_origin, overview_view_state, provider_detail_view_state, provider_nav_alert_level,
-    settings_providers_tab_view_state, tray_global_actions_view_state, AccountInfoViewState,
-    AvailableProviderItem, DebugContext, DebugTabViewState, DisabledProviderViewState,
-    EnvironmentRowKind, HistoryChartAxisView, HistoryChartView, HistoryHoverHit, HistoryHoverMark,
-    HistoryLineView, HistoryPeriodView, HistoryPointView, HistorySegmentView, IssueReportContext,
-    LogLevelColor, OverviewItemStatus, OverviewItemViewState, OverviewQuotaItem,
-    ProviderBodyViewState, ProviderDetailViewState, ProviderEmptyAction, ProviderEmptyViewState,
-    ProviderPanelViewState, QuotaDisplayViewState, QuotaThresholdUnitViewState,
-    QuotaVisibilityItem, RateLimitResetRowView, RateLimitResetSectionView, RefreshTarget,
-    ResetExpiryUrgency, SettingsProviderDetailViewState, SettingsProviderHistoryPhase,
+    settings_providers_tab_view_state, tray_global_actions_view_state, AccountFormViewState,
+    AccountInfoViewState, AvailableProviderItem, DebugContext, DebugTabViewState,
+    DisabledProviderViewState, EnvironmentRowKind, HistoryChartAxisView, HistoryChartView,
+    HistoryHoverHit, HistoryHoverMark, HistoryLineView, HistoryPeriodView, HistoryPointView,
+    HistorySegmentView, IssueReportContext, LogLevelColor, OverviewItemStatus,
+    OverviewItemViewState, OverviewQuotaItem, ProviderBodyViewState, ProviderDetailViewState,
+    ProviderEmptyAction, ProviderEmptyViewState, ProviderPanelViewState, QuotaDisplayViewState,
+    QuotaThresholdUnitViewState, QuotaVisibilityItem, RateLimitResetRowView,
+    RateLimitResetSectionView, RefreshTarget, ResetExpiryUrgency, SettingsProviderAccountItem,
+    SettingsProviderDetailViewState, SettingsProviderHistoryPhase,
     SettingsProviderHistoryViewState, SettingsProviderInfoViewState,
     SettingsProviderListItemViewState, SettingsProviderRightPaneViewState,
-    SettingsProviderStatusKind, SettingsProviderUsageViewState, TokenInputDisplayState,
+    SettingsProviderStatusKind, SettingsProviderUsageViewState, SettingsProvidersTabViewState,
+    TokenInputDisplayState,
 };
 #[allow(unused_imports)] // app feature 下 ui/widgets / platform 通知使用
 pub(crate) use selectors::{

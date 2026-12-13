@@ -84,6 +84,9 @@ pub(super) fn sync_query(
 
 pub(super) fn window_closed(session: &mut AppSession) {
     session.settings_ui.token_input_query.window_open = false;
+    if session.settings_ui.modal.is_account_modal() {
+        session.settings_ui.modal = SettingsModalState::Idle;
+    }
     session.settings_ui.close_dropdowns();
 }
 

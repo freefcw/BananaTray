@@ -115,7 +115,11 @@ pub fn run_app() {
 
             bootstrap::sync_initial_auto_launch(&settings);
 
-            // 手改 settings.json 删除账号后，残留的 OAuth 凭证文件在启动时清掉。
+            // 手改 settings.json 删了账号后，残留的密钥和 OAuth 凭证文件在启动时清掉。
+            let account_credentials = crate::credentials_store::load_for_accounts(
+                &crate::credentials_store::credentials_path(),
+                &settings.provider.accounts,
+            );
             crate::oauth::prune_orphan_files(
                 &crate::oauth::oauth_dir(),
                 &settings.provider.accounts,
@@ -131,6 +135,7 @@ pub fn run_app() {
                 },
                 manager.clone(),
                 settings,
+                account_credentials,
                 log_path.clone(),
             )));
             let controller = Rc::new(RefCell::new(tray::TrayController::new(state.clone())));

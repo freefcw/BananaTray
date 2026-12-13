@@ -57,7 +57,8 @@ pub(super) fn set_settings_tab(
     session.settings_ui.close_dropdowns();
     // 历史清空确认画在某一个标签上。切走后按钮消失，但确认还挂着会挡住另一个清空。
     // NewAPI / 脚本表单和删除确认仍留在 Providers，切回来可以继续。
-    if session.settings_ui.modal.is_adding_provider()
+    if session.settings_ui.modal.is_account_modal()
+        || session.settings_ui.modal.is_adding_provider()
         || session
             .settings_ui
             .modal

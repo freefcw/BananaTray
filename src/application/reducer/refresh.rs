@@ -267,6 +267,17 @@ pub(super) fn apply_refresh_event(
                 .iter()
                 .map(|p| p.provider_id.clone())
                 .collect();
+            // YAML 回包可能携带旧账号快照；账号由设置写入回执管理。
+            let mut statuses = statuses;
+            statuses.retain(|status| !status.provider_id.is_account());
+            statuses.extend(
+                session
+                    .provider_store
+                    .providers
+                    .iter()
+                    .filter(|status| status.provider_id.is_account())
+                    .cloned(),
+            );
             let mut affected = session.provider_store.sync_dynamic_providers(&statuses);
             for id in std::mem::take(&mut session.refresh_after_reload) {
                 if session.provider_store.find_by_id(&id).is_none() {
@@ -336,7 +347,7 @@ pub(super) fn apply_refresh_event(
 }
 
 /// 热重载后清理指向已删除 Provider 的引用
-fn cleanup_dangling_refs(session: &mut AppSession) {
+pub(super) fn cleanup_dangling_refs(session: &mut AppSession) {
     // 导航：如果当前 active_tab 指向的 provider 已不存在，回退
     if let NavTab::Provider(ref id) = session.nav.active_tab {
         if !provider_exists(session, id) {
