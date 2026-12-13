@@ -2,16 +2,19 @@ use super::actions::{render_editable_provider_actions, EditableProviderActions};
 use super::quota_visibility;
 use super::DetailActionDispatcher;
 use crate::application::{
-    AppAction, SettingChange, SettingsProviderDetailViewState, SettingsProviderUsageViewState,
+    AppAction, SettingChange, SettingsProviderAccountItem, SettingsProviderDetailViewState,
+    SettingsProviderUsageViewState,
 };
 use crate::models::{ProviderCapability, QuotaThresholdTarget, SettingsCapability};
 use crate::theme::Theme;
 use crate::ui::settings_window::providers::shared::{
-    render_settings_card, render_settings_card_header,
+    render_settings_card, render_settings_card_header, render_settings_card_title,
 };
 use crate::ui::settings_window::SettingsView;
 use crate::ui::widgets::render_svg_icon;
-use gpui::{div, hsla, px, relative, Context, Div, ParentElement, Styled, TextAlign, Window};
+use gpui::{
+    div, hsla, px, relative, Context, Div, FontWeight, ParentElement, Styled, TextAlign, Window,
+};
 use rust_i18n::t;
 
 pub(super) fn render_settings_section(
@@ -28,6 +31,16 @@ pub(super) fn render_settings_section(
         .gap(px(14.0))
         .mt(px(16.0))
         .pb(px(20.0));
+
+    if !detail.account_methods.is_empty()
+        || detail.id.is_account()
+        || detail
+            .accounts
+            .iter()
+            .any(|account| account.id.is_account())
+    {
+        section = section.child(render_accounts_card(detail, dispatcher, theme));
+    }
 
     section = match detail.settings_capability.clone() {
         SettingsCapability::TokenInput(capability) => {
@@ -88,6 +101,215 @@ pub(super) fn render_settings_section(
     }
 
     section
+}
+
+fn render_accounts_card(
+    detail: &SettingsProviderDetailViewState,
+    dispatcher: &DetailActionDispatcher,
+    theme: &Theme,
+) -> Div {
+    use crate::ui::widgets::{render_action_button, ButtonSize, ButtonVariant};
+
+    let mut top = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .flex_wrap()
+        .child(render_settings_card_title(
+            &t!("provider.accounts.title"),
+            theme,
+        ));
+    if !detail.account_methods.is_empty() && !detail.account_write_pending {
+        let kind = detail.id.kind();
+        top = top.child(render_action_button(
+            &t!("provider.accounts.add"),
+            None,
+            ButtonVariant::Subtle,
+            ButtonSize::Compact,
+            theme,
+            dispatcher.interactive_cleanup_action(move || AppAction::BeginAddAccount(kind)),
+        ));
+    } else if detail.account_write_pending && !detail.deleting_account {
+        top = top.child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme.text.muted)
+                .child(t!("provider.accounts.saving").to_string()),
+        );
+    }
+
+    let mut card = render_settings_card(theme).child(top);
+    for account in &detail.accounts {
+        card = card.child(render_account_row(account, detail, dispatcher, theme));
+    }
+    if detail.id.is_account() {
+        card = card.child(render_account_delete_section(detail, dispatcher, theme));
+    }
+    card
+}
+
+fn render_account_row(
+    account: &SettingsProviderAccountItem,
+    detail: &SettingsProviderDetailViewState,
+    dispatcher: &DetailActionDispatcher,
+    theme: &Theme,
+) -> Div {
+    use super::super::account_form::auth_method_label;
+    use crate::ui::widgets::{render_action_button, ButtonSize, ButtonVariant};
+
+    let is_selected = account.id == detail.id;
+    let source = account
+        .method
+        .map(auth_method_label)
+        .unwrap_or_else(|| t!("provider.accounts.default_source").to_string());
+    let status = if !account.in_sidebar {
+        t!("provider.accounts.status_hidden")
+    } else if account.enabled {
+        t!("provider.accounts.status_enabled")
+    } else {
+        t!("provider.accounts.status_disabled")
+    };
+
+    let mut row = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .flex_wrap()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text.primary)
+                        .child(account.label.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(theme.text.muted)
+                        .child(format!("{source} · {status}")),
+                ),
+        );
+
+    let id = account.id.clone();
+    if !account.in_sidebar {
+        row = row.child(render_action_button(
+            &t!("provider.accounts.restore"),
+            None,
+            ButtonVariant::Subtle,
+            ButtonSize::Compact,
+            theme,
+            dispatcher
+                .interactive_cleanup_action(move || AppAction::AddProviderToSidebar(id.clone())),
+        ));
+    } else if !is_selected {
+        row = row.child(render_action_button(
+            &t!("provider.accounts.open"),
+            None,
+            ButtonVariant::Subtle,
+            ButtonSize::Compact,
+            theme,
+            dispatcher
+                .interactive_cleanup_action(move || AppAction::SelectSettingsProvider(id.clone())),
+        ));
+    } else if account.id.is_account() && !detail.account_write_pending {
+        row = row.child(render_action_button(
+            &t!("provider.accounts.edit"),
+            None,
+            ButtonVariant::Subtle,
+            ButtonSize::Compact,
+            theme,
+            dispatcher.interactive_cleanup_action(move || AppAction::BeginEditAccount(id.clone())),
+        ));
+    }
+    row
+}
+
+fn render_account_delete_section(
+    detail: &SettingsProviderDetailViewState,
+    dispatcher: &DetailActionDispatcher,
+    theme: &Theme,
+) -> Div {
+    use crate::ui::widgets::{render_action_button, ButtonSize, ButtonVariant};
+
+    let id = detail.id.clone();
+    let mut container = div().flex().flex_col().gap(px(8.0));
+    if detail.deleting_account {
+        container = container.child(
+            div()
+                .text_size(px(12.5))
+                .text_color(theme.text.muted)
+                .child(t!("provider.accounts.deleting").to_string()),
+        );
+    } else if detail.confirming_delete_account {
+        container = container
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .line_height(relative(1.4))
+                    .text_color(theme.text.muted)
+                    .child(
+                        t!(
+                            "provider.accounts.delete_confirm",
+                            name = detail.display_name.as_str()
+                        )
+                        .to_string(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .flex_wrap()
+                    .child(render_action_button(
+                        &t!("common.cancel"),
+                        None,
+                        ButtonVariant::Subtle,
+                        ButtonSize::Compact,
+                        theme,
+                        dispatcher.interactive_action(|| AppAction::CancelDeleteAccount),
+                    ))
+                    .child(render_action_button(
+                        &t!("provider.accounts.delete"),
+                        None,
+                        ButtonVariant::Danger,
+                        ButtonSize::Compact,
+                        theme,
+                        dispatcher.interactive_cleanup_action(move || {
+                            AppAction::ConfirmDeleteAccount(id.clone())
+                        }),
+                    )),
+            );
+    } else if !detail.account_write_pending {
+        container = container.child(
+            div().child(render_action_button(
+                &t!("provider.accounts.delete"),
+                None,
+                ButtonVariant::Subtle,
+                ButtonSize::Compact,
+                theme,
+                dispatcher
+                    .interactive_cleanup_action(move || AppAction::BeginDeleteAccount(id.clone())),
+            )),
+        );
+    }
+
+    if let Some(error) = detail.account_delete_error {
+        container = container.child(
+            div()
+                .text_size(px(12.0))
+                .line_height(relative(1.4))
+                .text_color(theme.status.error)
+                .child(t!(error.message_key()).to_string()),
+        );
+    }
+    container
 }
 
 /// 合并「用量提醒步长」与「额度状态与提醒阈值」为单张规则卡片，

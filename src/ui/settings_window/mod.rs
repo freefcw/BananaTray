@@ -369,6 +369,7 @@ pub(crate) struct SettingsView {
     pub(crate) newapi_form_error: Option<NewApiFormError>,
     /// Script Provider 表单输入组（identity 变化时重建）
     pub(crate) script_provider_inputs: Option<FormInputsCache<ScriptProviderFormInputs>>,
+    account_inputs: Option<providers::AccountFormInputs>,
     pub(crate) quota_threshold_draft: Option<quota_thresholds::QuotaThresholdDraft>,
     /// Debug Tab 的阻塞式系统诊断缓存；渲染阶段只读取该快照。
     pub(crate) debug_diagnostics: Option<runtime::DebugDiagnostics>,
@@ -393,6 +394,7 @@ impl SettingsView {
             newapi_inputs: None,
             newapi_form_error: None,
             script_provider_inputs: None,
+            account_inputs: None,
             quota_threshold_draft: None,
             debug_diagnostics: None,
             debug_diagnostics_loading: false,
@@ -772,6 +774,9 @@ impl Render for SettingsView {
             if !keep {
                 self.quota_threshold_draft = None;
             }
+        }
+        if active_tab != SettingsTab::Providers {
+            self.account_inputs = None;
         }
         let settings = self.state.borrow().session.settings.clone();
         let viewport = window.viewport_size();

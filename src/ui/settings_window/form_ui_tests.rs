@@ -7,7 +7,7 @@
 
 use super::quota_ui_tests::make_state;
 use super::{FormInputsCache, NewApiFormInputs, ScriptProviderFormInputs, SettingsView};
-use crate::application::{AppAction, FormIdentity};
+use crate::application::{AccountFormViewState, AppAction, FormIdentity};
 use crate::i18n::test_locale_guard;
 use fc_ui::components::input_state::{InputState, ValidationCode};
 use fc_ui::components::textarea_state::TextareaState;
@@ -75,6 +75,7 @@ fn textarea_error_code(
 
 enum FormA11yHarness {
     NewApi(Entity<SettingsView>),
+    Account(Entity<SettingsView>, AccountFormViewState),
     Token {
         view: Entity<SettingsView>,
         provider_id: crate::models::ProviderId,
@@ -88,6 +89,9 @@ impl Render for FormA11yHarness {
         let content = match self {
             Self::NewApi(view) => view.update(cx, |view, cx| {
                 view.render_newapi_form(FormIdentity::NewApiAdd, false, None, &theme, window, cx)
+            }),
+            Self::Account(view, form) => view.update(cx, |view, cx| {
+                view.render_account_form(form, &theme, window, cx)
             }),
             Self::Token {
                 view,
@@ -239,6 +243,116 @@ fn token_input_exposes_label_and_masks_password_value(cx: &mut TestAppContext) {
         .as_str()
         .is_some_and(|description| !description.is_empty()));
     assert!(!tree.to_string().contains("secret-token"));
+}
+
+#[gpui::test]
+fn account_key_edit_prefills_name_but_not_the_stored_key(cx: &mut TestAppContext) {
+    use crate::models::{AuthMethod, AuthSource, ProviderId, ProviderKind};
+
+    let _locale_guard = test_locale_guard("en");
+    cx.update(fc_ui::init);
+    let id = ProviderId::Account(ProviderKind::Kimi, "work".into());
+    let state = make_state();
+    state
+        .borrow_mut()
+        .session
+        .account_credentials
+        .set_token(&id.id_key(), "fixture-secret".into());
+    let view = cx.new(|cx| SettingsView::new(state, cx));
+    let (_, cx) = cx.add_window_view(move |_, _| {
+        FormA11yHarness::Account(
+            view,
+            AccountFormViewState {
+                kind: ProviderKind::Kimi,
+                id: Some(id),
+                provider_name: "Kimi".into(),
+                label: "Work".into(),
+                source: Some(AuthSource::Key),
+                methods: vec![AuthMethod::Key],
+                has_token: true,
+                saving: false,
+                oauth_login_waiting: false,
+                oauth_login_url: None,
+                error: None,
+            },
+        )
+    });
+    let tree = a11y_tree(cx);
+    assert_eq!(
+        a11y_field(&tree, "TextInput", "Account name")["aria"]["value"],
+        "Work"
+    );
+    assert_eq!(
+        a11y_field(&tree, "PasswordInput", "API key")["aria"]["value"],
+        ""
+    );
+    assert!(!tree.to_string().contains("fixture-secret"));
+}
+
+#[gpui::test]
+fn account_form_error_marks_matching_field_invalid(cx: &mut TestAppContext) {
+    use crate::application::AccountError;
+    use crate::models::{AuthMethod, ProviderKind};
+
+    let _locale_guard = test_locale_guard("en");
+    cx.update(fc_ui::init);
+
+    let key_view = cx.new(|cx| SettingsView::new(make_state(), cx));
+    let (_, key_cx) = cx.add_window_view(move |_, _| {
+        FormA11yHarness::Account(
+            key_view,
+            AccountFormViewState {
+                kind: ProviderKind::Kimi,
+                id: None,
+                provider_name: "Kimi".into(),
+                label: String::new(),
+                source: None,
+                methods: vec![AuthMethod::Key],
+                has_token: false,
+                saving: false,
+                oauth_login_waiting: false,
+                oauth_login_url: None,
+                error: Some(AccountError::Token),
+            },
+        )
+    });
+    let key_tree = a11y_tree(key_cx);
+    assert!(a11y_field(&key_tree, "TextInput", "Account name")["aria"]
+        .get("invalid")
+        .is_none());
+    assert_eq!(
+        a11y_field(&key_tree, "PasswordInput", "API key")["aria"]["invalid"],
+        "True"
+    );
+
+    let oauth_view = cx.new(|cx| SettingsView::new(make_state(), cx));
+    let (_, oauth_cx) = cx.add_window_view(move |_, _| {
+        FormA11yHarness::Account(
+            oauth_view,
+            AccountFormViewState {
+                kind: ProviderKind::Codex,
+                id: None,
+                provider_name: "Codex".into(),
+                label: String::new(),
+                source: None,
+                methods: vec![AuthMethod::OAuth],
+                has_token: false,
+                saving: false,
+                oauth_login_waiting: false,
+                oauth_login_url: None,
+                error: Some(AccountError::OAuthImport),
+            },
+        )
+    });
+    let oauth_tree = a11y_tree(oauth_cx);
+    assert_eq!(
+        a11y_field(
+            &oauth_tree,
+            "MultilineTextInput",
+            "Or import CPA OAuth JSON"
+        )["aria"]["invalid"],
+        "True"
+    );
 }
 
 #[gpui::test]

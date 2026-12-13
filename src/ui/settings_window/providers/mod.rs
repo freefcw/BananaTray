@@ -1,4 +1,6 @@
+mod account_form;
 mod detail;
+pub(super) use account_form::AccountFormInputs;
 mod newapi_form;
 mod picker;
 mod script_provider_form;
@@ -38,6 +40,12 @@ impl SettingsView {
             .py(px(20.0))
             .child(div().w_full().h_full().bg(theme.border.subtle));
 
+        if !matches!(
+            view_state.right_pane,
+            SettingsProviderRightPaneViewState::AccountForm(_)
+        ) {
+            self.account_inputs = None;
+        }
         let right_panel = match &view_state.right_pane {
             SettingsProviderRightPaneViewState::NewApiForm {
                 identity,
@@ -67,11 +75,12 @@ impl SettingsView {
                 cx,
             ),
             SettingsProviderRightPaneViewState::ProviderPicker => {
-                self.render_provider_picker(&view_state.available_providers, theme, cx)
+                self.render_provider_picker(&view_state, theme, cx)
             }
-            // 账号领域流先落地；正式账号表单在后续 UI 提交接入。
-            SettingsProviderRightPaneViewState::AccountForm(_)
-            | SettingsProviderRightPaneViewState::Detail => {
+            SettingsProviderRightPaneViewState::AccountForm(form) => {
+                self.render_account_form(form, theme, window, cx)
+            }
+            SettingsProviderRightPaneViewState::Detail => {
                 self.render_provider_detail_panel(&view_state.detail, theme, window, cx)
             }
         };
