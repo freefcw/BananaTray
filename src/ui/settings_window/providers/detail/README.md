@@ -12,7 +12,7 @@
 - `quota_visibility.rs` renders per-quota tray visibility toggles plus the overview
   primary-quota star and `Primary` badge (≥2 visible quotas only; toggling dispatches
   `SettingChange::TogglePrimaryQuota`) inside a unified settings card (`shared::render_settings_card` + `render_settings_card_header`).
-- `settings_section.rs` renders the `Settings` sub-tab content:
+- `settings_section.rs` renders the `Settings` sub-tab content: 支持额外授权的 Provider 显示账号管理卡片；监控账号的编辑、恢复和永久删除不同于侧栏移除。
   1. Provider settings capability card (`TokenInput` / `NewApiEditable` / `ScriptEditable`); for `SettingsCapability::None` on a monitorable provider, no redundant placeholder box is rendered, while non-monitorable (`Informational` / `Placeholder`) providers render a single explanatory card.
   2. The `quota_visibility` card (when `show_quota_visibility` is true).
   3. The `quota_card_style` override card (`render_quota_card_style_card`, when `show_quota_visibility` is true): per-provider dropdown override (`Option<QuotaCardStyle>`, `None` = inherit global `display.quota_card_style` with label showing the inherited style).

@@ -1,6 +1,6 @@
 # Claude Provider
 
-Claude provider 支持 OAuth Usage API 与 CLI 两种来源。
+Claude provider 默认账号支持 OAuth Usage API 与 CLI 两种来源，优先探测 `~/.claude/.credentials.json`，失败后回退 CLI。额外的托管 OAuth 账号直接读写 BananaTray 管理的 CPA 兼容 JSON（`auth/claude-{slug}.json`），通过 `ClaudeApiProbe::probe_access_token` 拉取用量并由 `crate::oauth` 独立续期，不回落本机 `~/.claude` 或 CLI。
 
 ## 文件分工
 

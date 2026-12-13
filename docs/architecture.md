@@ -174,7 +174,12 @@
 
 ## Persistence And External Storage
 
-`settings.json` 是用户偏好和 BananaTray 托管凭证的持久化入口。与之平级的 `credentials.json`（同目录、Unix `0600`、原子写入）专门承载 `AuthSource::Key` 账号实例的密钥，key 为 `{id_key}#token`；文件缺失或损坏按空存储处理，不阻断启动——损坏文件会备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，避免后续保存覆盖原始内容。启动时按 `provider.accounts` 修剪不再需要的密钥（已删除的账号、已改为 ConfigDir 来源的账号）。账号实例的非密钥元数据（id / provider / label / source）存 `settings.json` 的 `provider.accounts`。
+`settings.json` 是用户偏好和 BananaTray 托管凭证的持久化入口。与之平级的两类私密凭证存储分别承载额外账号实例的机密（均位于同配置目录、Unix `0600`、原子写入，且不落 `settings.json`）：
+
+- `credentials.json` — 专门承载 `AuthSource::Key` 账号实例的密钥，磁盘结构为 `entries["{id_key}"].token`，`{id_key}#token` 仅为刷新配置快照中的键；文件缺失或损坏按空存储处理，不阻断启动——损坏文件会备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，避免后续保存覆盖原始内容。
+- `auth/{provider}-{slug}.json`（目录权限 `0700`）— 专门承载 `AuthSource::OAuth` 账号实例的 CPA（CLIProxyAPI）兼容 OAuth 凭证 JSON（支持应用内 OAuth PKCE 浏览器登录与手动导入 CPA JSON，由 BananaTray 独立续期并原子写回）。
+
+启动时按 `provider.accounts` 修剪 `credentials.json` 中不再需要的密钥以及 `auth/` 目录中的孤儿 OAuth JSON 文件（覆盖已删除账号、已下线旧来源条目或手改 `settings.json` 的路径）。账号实例的非密钥元数据（id / provider / label / source）存 `settings.json` 的 `provider.accounts`。
 
 - macOS: `~/Library/Application Support/BananaTray/settings.json`
 - Linux: `$XDG_CONFIG_HOME/bananatray/settings.json`

@@ -10,10 +10,11 @@ Provider abstraction layer and all 17 AI provider implementations.
   - `descriptor() -> ProviderDescriptor` — provider ID + `ProviderMetadata`
   - `check_availability(ctx: &ProviderExecutionContext) -> ProviderResult<()>` — environment/config check with structured error
   - `refresh(ctx: &ProviderExecutionContext) -> ProviderResult<RefreshData>` — fetch latest quota data; defaults to `NoData`, so `Monitorable` providers must override it while `Informational` / `Placeholder` entries normally do not
-- **`ProviderExecutionContext`** — explicit refresh-time inputs, currently carrying BananaTray-managed `ProviderSettings` credentials for this refresh attempt
+- **`ProviderExecutionContext`** — explicit refresh-time inputs carrying BananaTray-managed `ProviderSettings` credentials and `ResolvedAuth` (`LocalDefault` / `OAuthFile(PathBuf)` / `Token(String)` / `MissingToken`) for this refresh attempt
 - **`ProviderCapabilities`** — product/settings capability adapter kept separate from the refresh contract:
   - `settings_capability() -> SettingsCapability` — declare settings UI capability (default: `None`)
   - `provider_capability() -> ProviderCapability` — declare whether the provider is `Monitorable`, `Informational`, or `Placeholder`
+  - `extra_auth_methods() -> &'static [AuthMethod]` — declare non-default account auth methods accepted by this provider (`AuthMethod::OAuth` for Codex / Claude / Gemini / Grok, `AuthMethod::Key` for key-based providers)
   - `resolve_token_input_state(settings)` — optional provider-side runtime token display state (masked value / source / edit mode)
 - **`ProviderEntry`** — registry trait object combining `AiProvider + ProviderCapabilities`
 - **`SettingsCapability`** — provider-defined settings capability:

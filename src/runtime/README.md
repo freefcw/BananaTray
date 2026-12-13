@@ -88,10 +88,11 @@
 - `session: AppSession` — 纯状态树
 - `manager: ProviderManagerHandle` — provider 运行时注册表共享句柄；UI 每次按需读取当前快照，后台 reload 时原子替换
 - `refresh_worker` — 后台刷新请求通道及其线程 owner
-- `custom_provider_tx` — NewAPI / 脚本 Provider CRUD 的持久后台队列及线程 owner；关闭入队端后继续 drain 已入队事务，在共同截止时间内等待 worker；超时 detach，不再保证未完成事务的结算
+- `custom_provider_tx` — 账号 / NewAPI / 脚本 Provider CRUD 的持久后台队列及线程 owner；关闭入队端后继续 drain 已入队事务，在共同截止时间内等待 worker；超时 detach，不再保证未完成事务的结算
 - `custom_provider_results` — CRUD worker 的可靠结果 ledger；完成 action 先写入 ledger，再由前台 pump 唤醒并结算
 - `script_test_tx` — 脚本 Run Test 的独立有界后台队列及线程 owner，长 timeout 不会阻塞 CRUD
-- `token_input_results` / `token_input_wake_tx` — 脱敏 Token 展示结果 ledger 与前台唤醒端；请求执行使用阻塞线程池，不持有 UI 句柄，退出关闭唤醒端
+- `token_input_results` / `token_input_wake_tx` — 设置页异步结果 ledger 与前台唤醒端（Token 展示查询与 OAuth 浏览器登录回调复用该前台泵）；不持有 UI 句柄，退出关闭唤醒端
+- `oauth_login_cancel` — 当前活跃 OAuth 浏览器登录线程的 `Arc<AtomicBool>` 取消标志；取消、离开表单或 `shutdown_before` 时置位，立即释放本地回调端口
 - `settings_writer: SettingsWriter` — 设置持久化串行写入器
 - `log_path` — Debug 页展示的日志路径
 
@@ -126,6 +127,7 @@
 - **`SettingsWriter::spawn()`** — 启动后台写入线程，返回句柄（存放在 `AppState` 上）
 - **`schedule(settings)`** — 异步 debounce 写入，500ms 窗口内合并多次调用，只写最后一份
 - **`flush(settings)`** — custom-provider 保存通过专用 worker 的 deferred flush 同步等待落盘；全局热键等前台路径仍会直接调用同步 `flush()` 并等待 writer 完成
+- **账号写入** — 复用 Provider CRUD worker 解析 CPA OAuth 导入、原子写/删 `auth/{provider}-{slug}.json` 与 `credentials.json`，再由串行 writer 将账号元数据合入最新设置；任一落盘失败自动回滚 `credentials.json` 与 OAuth 文件，并在返回 `AccountWriteFinished` 前脱敏 OAuth 载荷。写入成功到前台回执之间，其他设置写入仍保留该账号变更；回执落到当前应用状态后结束合并。切页或关窗不取消已提交账号写入（但会取消等待中的浏览器 OAuth 登录监听）。
 - **退出** — 先停止 refresh 与 script-test，并在共同 60ms 截止时间内有界回收；custom-provider CRUD 关闭入队端后在共同退出截止时间内 drain/join；超时任务记录警告并 detach，避免异常 I/O 阻塞应用退出。CRUD worker 完成 action 先写入可靠 ledger，退出时同步结算未消费结果，再以最终 `session.settings` 调度快照，最后由 settings writer 的显式 `Shutdown` 完成 pending snapshot 的 final flush。Linux D-Bus 另保留最多 20ms，超时线程 detach
 - 所有写入（schedule 和 flush）通过同一个后台线程串行化，避免乱序覆盖
 - `bootstrap/event_sources/shutdown.rs` 在 GPUI 正常退出回调中先关闭 CRUD 入队并请求 refresh/script-test 停止，按“有界 refresh/script-test → 有界 CRUD → 已收到的 ledger 结果结算 → settings writer”顺序收尾；`Drop` 只作为遗漏路径的有界兜底。强制杀进程或断电不在该保证范围内
@@ -139,7 +141,7 @@
 封装所有不依赖 GPUI 上下文的 effect handler，避免 `runtime/mod.rs` 成为副作用中心化增长点：
 
 - `mod.rs` — `CommonEffect` 顶层穷尽分派
-- `settings.rs` — `SettingsEffect`；Token 展示查询由 `token_input.rs` 在阻塞线程池执行，经结果 ledger / bootstrap pump 回投 `TokenInputStateResolved`，不占用 CRUD 或脚本测试串行队列
+- `settings.rs` — `SettingsEffect`（含账号持久化、`StartOAuthLogin` / `CancelOAuthLogin` 独立线程管理）；Token 展示查询由 `token_input.rs` 在阻塞线程池执行，经结果 ledger / bootstrap pump 回投，不占用 CRUD 或脚本测试串行队列
 - `notification.rs` — `NotificationEffect`
 - `refresh.rs` — `RefreshEffect`，并提供共享的 refresh 请求发送 helper
 - `debug.rs` — `DebugEffect`

@@ -85,16 +85,18 @@
 
 模型：`Provider（怎么拉数据） × Token 来源（怎么拿 token）`。一个内置 Provider 的默认条目是隐式本机登录态；`settings.provider.accounts[]` 里登记的每条 `ProviderAccount` 是独立的监控条目（卡片 / 历史 / 告警 / 通知都按实例走）。
 
-> **当前入口**：账号的增 / 删 / 改只能手改 `settings.json` 后重启应用（设置 UI 尚未提供账号管理）。手改删除账号后，启动时会自动修剪 `credentials.json` 中不再存在的账号密钥。
+> **设置入口**：打开「设置 → 服务商 → 对应服务商 → 设置」，在「账号」卡片点「添加监控账号」，也可以从左侧 `+` 面板添加。对于 OAuth 类服务商（Codex / Claude / Gemini / Grok），可以直接点击「在浏览器中登录」完成应用内 OAuth PKCE 授权（等待期间支持一键「复制授权链接」贴入无痕窗或其他浏览器 Profile 登录不同账号），也可以粘贴或导入 CPA（CLIProxyAPI）兼容 OAuth JSON（支持直接粘贴内容或含引号/`file://` 的 `.json` 路径）；对于 API Key 类服务商，填写密钥后点「保存并刷新」。新账号单独启用、读取额度，无需重启，也不改变本机默认条目。OAuth 浏览器登录期间离开表单或关闭窗口会立即取消监听并释放本地回环回调端口；已提交的账号写入在后台进行，期间离开表单不会取消操作，失败时改用系统通知提示。
+>
+> 额外账号可以改名；OAuth 账号支持重新在浏览器中登录或导入新 CPA JSON 替换托管凭证，密钥来源可替换密钥（留空则保留）。授权方式创建后固定，要监控另一个身份请添加新账号。「从侧栏移除」仅隐藏和停用，保留设置和历史，可从 `+` 面板恢复；「删除监控账号」会清除本地记录、托管凭证文件（`auth/{provider}-{slug}.json` 或 `credentials.json` 对应条目）和历史，不退出外部 CLI，也不撤销远端会话。
 
 - `ProviderId::Account(ProviderKind, slug)`：实例 id_key 为 `{kind}@{slug}`（如 `codex@work`）；slug 只允许 `[A-Za-z0-9._-]`，校验失败的条目在 `normalize_accounts` 加载时被丢弃。
-- `AuthSource`（持久化，在账号记录上）：`ConfigDir { path }` = 指定的 CLI 配置目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` / `GROK_HOME` 指向的目录），**BananaTray 只读，token 续期与写回归目录内 CLI 负责**；`Key` = BananaTray 托管密钥，值存 `credentials.json` 对应实例条目（`{id_key}#token`），不落 `settings.json`。
-- `ResolvedAuth`（运行时，挂在 `ProviderExecutionContext.auth`）：`LocalDefault`（默认探测链，行为与历史实现等价）/ `ConfigDir(path)` / `Token(value)` / `MissingToken`（声明了 Key 但存储缺失——**命名账号禁止回落本机探测链**，否则默认账号数据会混进别的账号）。provider 侧统一入口：`ctx.config_dir()` / `ctx.managed_token()` / `ctx.managed_token_or(local)` / `ctx.require_token(what)` / `ctx.is_missing_token()` / `ctx.is_local_default()`。
+- `AuthSource`（持久化，在账号记录上）：`OAuth` = BananaTray 托管的 OAuth 凭证，以 CPA（CLIProxyAPI）兼容单账号 JSON 存在 `<app_config_dir>/auth/{provider}-{slug}.json`（Unix `0600`、原子写入），**由 BananaTray 独立维护 access/refresh token 续期与轮转，不触碰外部 CLI 配置目录**；`Key` = BananaTray 托管密钥，值存 `credentials.json` 的 `entries["{id_key}"].token`，不落 `settings.json`；`{id_key}#token` 仅用于注入刷新快照。旧版已下线的 `config_dir` 条目在加载 `settings.json` 时宽容丢弃并记日志警告，不阻断启动。
+- `ResolvedAuth`（运行时，挂在 `ProviderExecutionContext.auth`）：`LocalDefault`（默认探测链，行为与历史实现等价）/ `OAuthFile(path)` / `Token(value)` / `MissingToken`（声明了 Key 但存储缺失——**命名账号禁止回落本机探测链**，否则默认账号数据会混进别的账号）。provider 侧统一入口：`ctx.oauth_file()` / `ctx.managed_token()` / `ctx.managed_token_or(local)` / `ctx.require_token(what)` / `ctx.is_missing_token()` / `ctx.is_local_default()`。
 - 每个 provider 用 `ProviderCapabilities::extra_auth_methods()` 声明它接受哪些非默认来源，未声明的配置在 `refresh_by_id` 被拒绝。
-- 已接线：`codex` / `claude` / `grok` 支持 `ConfigDir`（含 CLI 子进程环境注入）；`copilot` / `kimi` / `minimax` / `zcode` / `windsurf` 支持 `Key`（Devin Key 账号只走 seat API，本机 live/cache 属于当前桌面登录，不外借）。
+- 已接线：`codex` / `claude` / `gemini` / `grok` 支持 `OAuth`（应用内浏览器 PKCE 登录 + CPA JSON 导入，刷新走托管 JSON 文件，不回落本机 CLI / 配置目录）；`copilot` / `kimi` / `minimax` / `zcode` / `windsurf` 支持 `Key`（Devin Key 账号只走 seat API，本机 live/cache 属于当前桌面登录，不外借）。
 - 账号实例不带默认账号的 `settings_capability`（token 面板读写的是默认账号的 credential key），用户可见名是 `display_label()`：`{display_name} · {label|slug}`。
 - **身份守卫**：每个条目在首次成功刷新时把观测到的 `account_email` 绑定为身份基线；之后观测到不同身份视为"登录已切换"——该样本**不写历史、不触发配额告警**，并发送一次切换通知（持续切换不重复打扰），身份恢复后自动解除并恢复写入。拿不到远端身份信号的来源（纯密钥型）不参与守卫。守卫基线只在内存中维护：重新登录回原绑定的账号会自动解除；要**接受新身份继续记录**（或 provider 侧邮箱表示变化造成误报）时，重启应用后按首次观测重新绑定是唯一重置手段。
-- 账号实例删除（`commit_deleted_provider`）会连带清掉 `credentials.json` 中对应实例的密钥并落盘；启动时也会按 `provider.accounts` 修剪 credentials.json 中已不存在的账号密钥（覆盖手改 settings.json 删除账号的路径）。
+- 账号实例删除会连带清掉 `auth/{provider}-{slug}.json` 或 `credentials.json` 中对应实例的凭证并落盘；启动时也会按 `provider.accounts` 修剪 `credentials.json` 中已不存在的密钥以及 `auth/` 目录中的孤儿 OAuth JSON 文件（覆盖手改 `settings.json` 删除账号的路径）。
 
 ## Provider Capability
 

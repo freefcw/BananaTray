@@ -75,6 +75,7 @@ src/
   runtime/               — Effect executor, shared AppState, context capability abstraction, NewAPI 文件 I/O 适配
                            effects/             — GPUI-free CommonEffect executors by domain
   providers/             — AiProvider trait, built-in/custom providers, ProviderManager
+  oauth/                 — GPUI-free OAuth 2.0 PKCE browser login, token refresh, and CPA-compatible JSON credential store (`auth/*.json`, 0600)
   refresh/               — Background refresh coordinator and scheduling
   history/               — Quota history: adopted samples, retention, chart series, SQLite
   dbus/                  — D-Bus service for GNOME Shell Extension (Linux only, `app` feature); zbus iface + signal bridge

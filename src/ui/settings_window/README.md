@@ -31,11 +31,12 @@
 
 | 文件 | 职责 |
 |------|------|
-| `providers/mod.rs` | 入口 — 双栏布局组装（sidebar + divider + right panel 三态切换），右侧表单 identity 由 selector 显式下发 |
+| `providers/mod.rs` | 入口 — 双栏布局组装（sidebar + divider + right panel 切换），右侧表单 identity 由 selector 显式下发 |
 | `providers/shared.rs` | Provider 表单/按钮共享基元（设置卡片外壳与统一卡片头、继承状态徽章、字段标签、输入框、只读字段、确认/取消按钮、字段级校验错误展示） |
 | `providers/sidebar.rs` | 左侧 Sidebar — Provider 列表（拖拽排序、添加/删除按钮） |
 | `providers/detail/` | 右侧详情模块 — shell、section renderer、配额可见性和 editable-provider actions；模块契约见 `providers/detail/README.md` |
-| `providers/picker.rs` | 添加面板 — 可选 Provider 列表（从 sidebar 中排除已添加的） |
+| `providers/picker.rs` | 添加面板 — 可选 Provider 列表（从 sidebar 中排除已添加的），另提供添加监控账号和恢复隐藏账号的入口 |
+| `providers/account_form.rs` | 账号表单 — 额外监控账号添加 / 编辑表单；OAuth 类服务商提供应用内浏览器 PKCE 登录、等待取消卡片与 CPA JSON 多行导入（`TextareaState`），Key 类提供密码输入；已有密钥不回填，密码草稿仅留在表单内 |
 | `providers/token_input_panel.rs` | Token 输入面板 — 通用 Provider token 设置 UI；编辑草稿由 `SettingsView::begin_token_input()` 创建并在会话内复用 |
 | `providers/newapi_form.rs` | NewAPI 表单 — 自定义 Provider 快速添加/编辑表单（name, url, cookie, user_id, divisor） |
 | `providers/script_provider_form.rs` | 自定义脚本表单 — 编辑 provider 名称、解释器、超时和脚本源码；Run Test 后台解析 stdout JSON，保存后生成脚本文件与 `source.type: cli` YAML |
@@ -50,10 +51,11 @@ SettingsView::render()
         └── Providers Tab
               ├── sidebar          — 已添加的 Provider 列表
               ├── divider          — 竖线分隔
-              └── right panel      — 三态切换：
+              └── right panel      — 多态切换：
                     ├── detail     — Provider 配置详情
                     ├── picker     — 添加新 Provider 选择
-                    └── newapi     — NewAPI 自定义 Provider 表单
+                    ├── account    — 额外监控账号表单（OAuth / CPA 导入 / API Key）
+                    ├── newapi     — NewAPI 自定义 Provider 表单
                     └── script     — 自定义脚本 Provider 表单
 ```
 

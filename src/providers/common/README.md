@@ -56,6 +56,11 @@ Provider 共享基础设施，提供所有 Provider 实现的通用工具。
 - **`decode_payload<T>(token)`** — 从 JWT 中提取 payload 段并反序列化
 - 不做签名验证（仅用于读取 claim 信息，如 Copilot 的 token 到期时间）
 
+### `managed_oauth.rs` — 托管 OAuth 账号统一刷新
+
+- **`check_managed_oauth_file(path)`** — 校验托管 CPA JSON 文件存在性；缺失返回 `ConfigMissing`，绝不回落本机默认目录
+- **`run_managed_oauth(kind, path, fetch)`** — Codex / Claude / Gemini / Grok 共用的托管 OAuth 刷新流（预刷新 → 请求 → 401/403 单次强制刷新并重试 → 结构化错误保留，网络超时 / 5xx 不误报 `SessionExpired`，过期不附带外部 CLI 重登建议）
+
 ### `secret.rs` — Secret 预览脱敏
 
 - **`mask_secret_preview(secret, middle_mask, short_mask)`** — Unicode-safe 的 secret 预览脱敏辅助函数，统一前后各 4 个字符的保留规则；默认 token 预览、Copilot token preview、Codeium-family debug preview 都复用它，短字符串由调用方决定展示样式
