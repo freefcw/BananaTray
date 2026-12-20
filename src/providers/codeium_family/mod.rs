@@ -16,7 +16,7 @@ use std::path::PathBuf;
 pub(crate) use live_source::matches_process_line;
 pub(crate) use live_source::ProcessInfo;
 pub(crate) use quota_semantics::infer_exhausted_weekly_quota;
-pub(crate) use spec::{CodeiumFamilySpec, ANTIGRAVITY_SPEC, WINDSURF_SPEC};
+pub(crate) use spec::{CodeiumFamilySpec, WINDSURF_SPEC};
 
 pub(crate) const LOCAL_API_SOURCE_LABEL: &str = "local api";
 pub(crate) const LOCAL_CACHE_SOURCE_LABEL: &str = "local cache";
@@ -57,11 +57,9 @@ pub(crate) fn debug_report(selector: Option<&str>) -> Result<String> {
 
 fn debug_specs_for_selector(selector: Option<&str>) -> Result<Vec<CodeiumFamilySpec>> {
     let specs = match selector {
-        None | Some("all") => vec![ANTIGRAVITY_SPEC, WINDSURF_SPEC],
-        Some("antigravity") => vec![ANTIGRAVITY_SPEC],
-        Some("devin" | "windsurf") => vec![WINDSURF_SPEC],
+        None | Some("all" | "devin" | "windsurf") => vec![WINDSURF_SPEC],
         Some(other) => anyhow::bail!(
-            "unknown provider '{}'; expected one of: antigravity, devin, windsurf, all",
+            "unknown provider '{}'; expected one of: devin, windsurf, all",
             other
         ),
     };

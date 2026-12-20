@@ -26,32 +26,6 @@ pub struct CodeiumFamilySpec {
     pub cache_max_age_secs: u64,
 }
 
-pub const ANTIGRAVITY_SPEC: CodeiumFamilySpec = CodeiumFamilySpec {
-    kind: ProviderKind::Antigravity,
-    provider_id: "antigravity:api",
-    display_name: "Antigravity",
-    brand_name: "Codeium",
-    icon_asset: "src/icons/provider-antigravity.svg",
-    dashboard_url: "",
-    account_hint: "Codeium account",
-    source_label: "local api",
-    log_label: "Antigravity",
-    ide_name: "antigravity",
-    unavailable_message: "Antigravity live source and local cache are both unavailable",
-    cache_db_config_relative_path: "Antigravity/User/globalStorage/state.vscdb",
-    cache_db_fallback_paths: &[],
-    auth_status_key_candidates: &["antigravityAuthStatus"],
-    process_markers: &[
-        "--app_data_dir antigravity",
-        "/antigravity/",
-        ".antigravity/",
-        "/antigravity.app/",
-    ],
-    cached_plan_info_key_candidates: &[],
-    // 3 小时：language server 长期未运行 → 缓存 quota 快照不再可信
-    cache_max_age_secs: 3 * 60 * 60,
-};
-
 /// Devin（原 Windsurf）的 provider spec。
 ///
 /// 2026-06 品牌重命名后：app bundle、data dir、CLI 已改为 Devin，
