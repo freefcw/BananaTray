@@ -2,19 +2,32 @@ use crate::models::{QuotaDetailSpec, QuotaInfo, QuotaLabelSpec, QuotaType};
 use crate::providers::ProviderError;
 use crate::utils::time_utils;
 use anyhow::Result;
+use serde::Deserialize;
 
 const USD_CENTS_PER_DOLLAR: f64 = 100.0;
 
-pub(super) fn parse_usage_response(body: &str) -> Result<Vec<QuotaInfo>> {
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct UsageSnapshot {
+    pub(super) quotas: Vec<QuotaInfo>,
+    pub(super) tier: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CursorProfileResponse {
+    auth_id: Option<String>,
+    email: Option<String>,
+}
+
+pub(super) fn parse_usage_response(body: &str) -> Result<UsageSnapshot> {
     let json: serde_json::Value = serde_json::from_str(body)
         .map_err(|_| ProviderError::parse_failed("usage-summary response"))?;
 
     let mut quotas = Vec::new();
 
-    let membership_type = json
-        .get("membershipType")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown");
+    let raw_membership_type = json.get("membershipType").and_then(|v| v.as_str());
+    let membership_type = raw_membership_type.unwrap_or("unknown");
+    let tier = normalize_membership_tier(raw_membership_type);
 
     let is_unlimited = json
         .get("isUnlimited")
@@ -40,7 +53,7 @@ pub(super) fn parse_usage_response(body: &str) -> Result<Vec<QuotaInfo>> {
             QuotaType::General,
             Some(QuotaDetailSpec::Unlimited),
         ));
-        return Ok(quotas);
+        return Ok(UsageSnapshot { quotas, tier });
     }
 
     let individual_usage = json.get("individualUsage");
@@ -74,7 +87,51 @@ pub(super) fn parse_usage_response(body: &str) -> Result<Vec<QuotaInfo>> {
         return Err(ProviderError::no_data().into());
     }
 
-    Ok(quotas)
+    Ok(UsageSnapshot { quotas, tier })
+}
+
+/// 解析 `DashboardService/GetMe` 响应；仅当 `authId` 与当前 JWT `sub` 匹配时接受邮箱。
+pub(super) fn parse_profile_email(body: &str, expected_sub: &str) -> Option<String> {
+    let profile: CursorProfileResponse = serde_json::from_str(body).ok()?;
+    let auth_id = profile.auth_id.as_deref().map(str::trim)?;
+    if auth_id != expected_sub {
+        return None;
+    }
+    profile
+        .email
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn normalize_membership_tier(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unknown") {
+        return None;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if lowered == "pro_plus" || lowered == "pro+" {
+        return Some("Pro+".to_string());
+    }
+    let words: Vec<String> = lowered
+        .split(['_', '-'])
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            let mut chars = segment.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut word = first.to_uppercase().collect::<String>();
+                    word.push_str(chars.as_str());
+                    word
+                }
+                None => String::new(),
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        None
+    } else {
+        Some(words.join(" "))
+    }
 }
 
 /// 解析 plan 配额：优先拆成 Auto（自有模型）与 API（三方模型）两池；
@@ -251,9 +308,13 @@ mod tests {
     fn test_parse_unlimited_plan() {
         let _locale_guard = crate::i18n::test_locale_guard("en");
         let body = r#"{"membershipType":"pro","isUnlimited":true,"billingCycleEnd":"2026-05-01T00:00:00Z"}"#;
-        let quotas = parse_usage_response(body).unwrap();
-        assert_eq!(quotas.len(), 1);
-        assert_eq!(quotas[0].detail_spec, Some(QuotaDetailSpec::Unlimited));
+        let snapshot = parse_usage_response(body).unwrap();
+        assert_eq!(snapshot.tier.as_deref(), Some("Pro"));
+        assert_eq!(snapshot.quotas.len(), 1);
+        assert_eq!(
+            snapshot.quotas[0].detail_spec,
+            Some(QuotaDetailSpec::Unlimited)
+        );
     }
 
     #[test]
@@ -274,7 +335,9 @@ mod tests {
                 }
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let snapshot = parse_usage_response(body).unwrap();
+        let quotas = snapshot.quotas;
+        assert_eq!(snapshot.tier.as_deref(), Some("Pro"));
         assert_eq!(quotas.len(), 2);
         assert_eq!(
             quotas[0].label_spec,
@@ -316,7 +379,9 @@ mod tests {
             },
             "teamUsage":{"onDemand":{"enabled":true,"used":10,"limit":50}}
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let snapshot = parse_usage_response(body).unwrap();
+        let quotas = snapshot.quotas;
+        assert_eq!(snapshot.tier.as_deref(), Some("Business"));
         assert_eq!(quotas.len(), 4);
         assert_eq!(
             quotas[0].label_spec,
@@ -347,7 +412,7 @@ mod tests {
                 "plan":{"enabled":true,"used":40,"limit":100}
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let quotas = parse_usage_response(body).unwrap().quotas;
         assert_eq!(quotas.len(), 1);
         assert_eq!(
             quotas[0].label_spec,
@@ -386,7 +451,9 @@ mod tests {
                 "onDemand":{"enabled":false,"used":0,"limit":null,"remaining":null}
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let snapshot = parse_usage_response(body).unwrap();
+        let quotas = snapshot.quotas;
+        assert_eq!(snapshot.tier.as_deref(), Some("Free"));
         assert_eq!(quotas.len(), 1);
         assert_eq!(
             quotas[0].label_spec,
@@ -410,7 +477,7 @@ mod tests {
                 "plan":{"enabled":true,"autoPercentUsed":11,"apiPercentUsed":7.5}
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let quotas = parse_usage_response(body).unwrap().quotas;
         assert_eq!(quotas.len(), 2);
         assert_eq!(
             quotas[1].label_spec,
@@ -433,7 +500,7 @@ mod tests {
                 "plan":{"enabled":true,"autoPercentUsed":30,"apiPercentUsed":0}
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let quotas = parse_usage_response(body).unwrap().quotas;
         assert_eq!(quotas.len(), 2);
         assert_eq!(
             quotas[1].label_spec,
@@ -481,7 +548,7 @@ mod tests {
                 }
             }
         }"#;
-        let quotas = parse_usage_response(body).unwrap();
+        let quotas = parse_usage_response(body).unwrap().quotas;
         assert_eq!(quotas.len(), 1);
         assert_eq!(
             quotas[0].label_spec,
@@ -512,8 +579,8 @@ mod tests {
         ];
         for (name, body_low, body_high, label, key) in cases {
             let rules = crate::models::QuotaRules::default();
-            let quotas_low = parse_usage_response(body_low).unwrap();
-            let quotas_high = parse_usage_response(body_high).unwrap();
+            let quotas_low = parse_usage_response(body_low).unwrap().quotas;
+            let quotas_high = parse_usage_response(body_high).unwrap().quotas;
             assert_eq!(quotas_low.len(), 1, "{name}");
             assert_eq!(quotas_high.len(), 1, "{name}");
 
@@ -627,7 +694,7 @@ mod tests {
                     };
                     root.to_string()
                 };
-                let baseline = parse_usage_response(&body(budget - 102)).unwrap();
+                let baseline = parse_usage_response(&body(budget - 102)).unwrap().quotas;
                 assert_eq!(baseline.len(), 1, "{name} budget={budget}");
                 let b = &baseline[0];
                 assert_eq!(b.label_spec, label, "{name} budget={budget}");
@@ -645,7 +712,7 @@ mod tests {
                 );
 
                 for (cents, expected) in [(1_i64, StatusLevel::Red), (2, StatusLevel::Yellow)] {
-                    let current = parse_usage_response(&body(budget - cents)).unwrap();
+                    let current = parse_usage_response(&body(budget - cents)).unwrap().quotas;
                     assert_eq!(current.len(), 1, "{name} budget={budget} cents={cents}");
                     let m = current[0].threshold_measurement().unwrap();
                     assert_eq!(m.unit, QuotaThresholdUnit::Currency, "{name}b{budget}");
@@ -678,5 +745,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_normalize_membership_tier_variants() {
+        assert_eq!(
+            normalize_membership_tier(Some("pro")).as_deref(),
+            Some("Pro")
+        );
+        assert_eq!(
+            normalize_membership_tier(Some("pro_plus")).as_deref(),
+            Some("Pro+")
+        );
+        assert_eq!(
+            normalize_membership_tier(Some("free_trial")).as_deref(),
+            Some("Free Trial")
+        );
+        assert_eq!(
+            normalize_membership_tier(Some("enterprise")).as_deref(),
+            Some("Enterprise")
+        );
+        assert_eq!(normalize_membership_tier(Some("unknown")), None);
+        assert_eq!(normalize_membership_tier(Some("  ")), None);
+        assert_eq!(normalize_membership_tier(None), None);
+    }
+
+    #[test]
+    fn test_parse_profile_email_requires_matching_auth_id() {
+        let body = r#"{"authId":"github|1245379","email":" dev@example.com ","userId":42}"#;
+        assert_eq!(
+            parse_profile_email(body, "github|1245379").as_deref(),
+            Some("dev@example.com")
+        );
+        assert_eq!(parse_profile_email(body, "github|9999999"), None);
+        assert_eq!(
+            parse_profile_email(r#"{"email":"dev@example.com"}"#, "github|1245379"),
+            None
+        );
+        assert_eq!(
+            parse_profile_email(
+                r#"{"authId":"github|1245379","email":"  "}"#,
+                "github|1245379"
+            ),
+            None
+        );
+        assert_eq!(parse_profile_email("not-json", "github|1245379"), None);
     }
 }

@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 #[cfg(target_os = "macos")]
 use pbkdf2::pbkdf2_hmac;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{types::ValueRef, Connection, OpenFlags};
 #[cfg(target_os = "macos")]
 use sha1::Sha1;
 use std::path::{Path, PathBuf};
@@ -58,7 +58,14 @@ pub(super) fn db_path_display() -> &'static str {
     }
 }
 
-pub(super) fn read_access_token() -> Result<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CursorLocalAuth {
+    pub(super) access_token: String,
+    pub(super) cached_email: Option<String>,
+    pub(super) cached_auth_id: Option<String>,
+}
+
+pub(super) fn read_local_auth() -> Result<CursorLocalAuth> {
     let candidates = db_path_candidates();
     let existing: Vec<_> = candidates.into_iter().filter(|p| p.exists()).collect();
 
@@ -68,8 +75,8 @@ pub(super) fn read_access_token() -> Result<String> {
 
     let mut last_error = None;
     for db_path in &existing {
-        match read_access_token_from_db(db_path) {
-            Ok(Some(token)) => return Ok(token),
+        match read_local_auth_from_db(db_path) {
+            Ok(Some(auth)) => return Ok(auth),
             Ok(None) => {
                 last_error = Some(
                     ProviderError::auth_required(Some(FailureAdvice::LoginApp {
@@ -86,7 +93,7 @@ pub(super) fn read_access_token() -> Result<String> {
     Err(last_error.unwrap_or_else(|| ProviderError::config_missing(db_path_display()).into()))
 }
 
-fn read_access_token_from_db(db_path: &Path) -> Result<Option<String>> {
+fn read_local_auth_from_db(db_path: &Path) -> Result<Option<CursorLocalAuth>> {
     let conn =
         Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|err| {
             ProviderError::fetch_failed(&format!(
@@ -96,7 +103,7 @@ fn read_access_token_from_db(db_path: &Path) -> Result<Option<String>> {
             ))
         })?;
 
-    match conn.query_row(
+    let access_token = match conn.query_row(
         "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'",
         [],
         |row| row.get::<_, String>(0),
@@ -104,19 +111,61 @@ fn read_access_token_from_db(db_path: &Path) -> Result<Option<String>> {
         Ok(token) => {
             let token = token.trim();
             if token.is_empty() {
-                Ok(None)
-            } else {
-                decode_access_token(token).map(Some)
+                return Ok(None);
             }
+            decode_access_token(token)?
         }
-        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-        Err(err) => Err(ProviderError::parse_failed(&format!(
-            "cannot query Cursor access token from {}: {}",
-            db_path.display(),
-            err
-        ))
-        .into()),
-    }
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+        Err(err) => {
+            return Err(ProviderError::parse_failed(&format!(
+                "cannot query Cursor access token from {}: {}",
+                db_path.display(),
+                err
+            ))
+            .into());
+        }
+    };
+
+    // 账号缓存字段按 best-effort 读取，缺失或格式变化不影响主配额流程。
+    // `stripeMembershipAuthId` 直接存与 JWT `sub` 相同的纯文本，优先读取可省去 JSON 解析。
+    let cached_email = read_optional_item_text(&conn, "cursorAuth/cachedEmail")
+        .filter(|value| !value.starts_with(CURSOR_SAFE_STORAGE_PREFIX));
+    let cached_auth_id = read_optional_item_text(&conn, "cursorAuth/stripeMembershipAuthId")
+        .or_else(|| {
+            read_optional_item_text(&conn, "cursorAuth/cachedScopedProfile")
+                .and_then(|raw| parse_scoped_profile_auth_id(&raw))
+        });
+
+    Ok(Some(CursorLocalAuth {
+        access_token,
+        cached_email,
+        cached_auth_id,
+    }))
+}
+
+fn read_optional_item_text(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM ItemTable WHERE key = ?1", [key], |row| {
+        let text = match row.get_ref(0)? {
+            ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                std::str::from_utf8(bytes).ok().map(str::to_string)
+            }
+            _ => None,
+        };
+        Ok(text)
+    })
+    .ok()
+    .flatten()
+    .map(|value| value.trim().to_string())
+    .filter(|value| !value.is_empty())
+}
+
+fn parse_scoped_profile_auth_id(raw: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_str(raw).ok()?;
+    json.get("authId")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 fn decode_access_token(token: &str) -> Result<String> {
@@ -319,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn read_access_token_from_db_returns_stored_token() {
+    fn read_local_auth_from_db_prefers_stripe_membership_auth_id_over_scoped_profile() {
         let dir = create_cursor_db();
         let path = dir.path().join("state.vscdb");
         let conn = Connection::open(&path).unwrap();
@@ -328,29 +377,113 @@ mod tests {
             ("cursorAuth/accessToken", "cursor-token"),
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/cachedEmail", " alice@example.com "),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/stripeMembershipAuthId", "grok|user_primary"),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            (
+                "cursorAuth/cachedScopedProfile",
+                r#"{"authId":"grok|user_fallback","displayName":"Alice"}"#,
+            ),
+        )
+        .unwrap();
         drop(conn);
 
         assert_eq!(
-            read_access_token_from_db(&path).unwrap().as_deref(),
-            Some("cursor-token")
+            read_local_auth_from_db(&path).unwrap(),
+            Some(CursorLocalAuth {
+                access_token: "cursor-token".to_string(),
+                cached_email: Some("alice@example.com".to_string()),
+                cached_auth_id: Some("grok|user_primary".to_string()),
+            })
         );
     }
 
     #[test]
-    fn read_access_token_from_db_returns_none_when_token_is_missing() {
+    fn read_local_auth_from_db_falls_back_to_scoped_profile_auth_id_and_reads_blobs() {
         let dir = create_cursor_db();
         let path = dir.path().join("state.vscdb");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/accessToken", "cursor-token"),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/cachedEmail", b"blob@example.com".as_slice()),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            (
+                "cursorAuth/cachedScopedProfile",
+                r#"{"authId":"auth0|user_456","displayName":"Blob"}"#,
+            ),
+        )
+        .unwrap();
+        drop(conn);
 
-        assert_eq!(read_access_token_from_db(&path).unwrap(), None);
+        assert_eq!(
+            read_local_auth_from_db(&path).unwrap(),
+            Some(CursorLocalAuth {
+                access_token: "cursor-token".to_string(),
+                cached_email: Some("blob@example.com".to_string()),
+                cached_auth_id: Some("auth0|user_456".to_string()),
+            })
+        );
     }
 
     #[test]
-    fn read_access_token_from_db_classifies_invalid_schema_as_parse_failed() {
+    fn read_local_auth_from_db_ignores_encrypted_cached_email() {
+        let dir = create_cursor_db();
+        let path = dir.path().join("state.vscdb");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/accessToken", "cursor-token"),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ItemTable (key, value) VALUES (?1, ?2)",
+            ("cursorAuth/cachedEmail", "cursor-safe-storage:v1:opaque"),
+        )
+        .unwrap();
+        drop(conn);
+
+        assert_eq!(
+            read_local_auth_from_db(&path).unwrap(),
+            Some(CursorLocalAuth {
+                access_token: "cursor-token".to_string(),
+                cached_email: None,
+                cached_auth_id: None,
+            })
+        );
+    }
+
+    #[test]
+    fn read_local_auth_from_db_returns_none_when_token_is_missing() {
+        let dir = create_cursor_db();
+        let path = dir.path().join("state.vscdb");
+
+        assert_eq!(read_local_auth_from_db(&path).unwrap(), None);
+    }
+
+    #[test]
+    fn read_local_auth_from_db_classifies_invalid_schema_as_parse_failed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.vscdb");
         Connection::open(&path).unwrap();
 
-        let err = read_access_token_from_db(&path).unwrap_err();
+        let err = read_local_auth_from_db(&path).unwrap_err();
         assert!(matches!(
             err.downcast_ref::<ProviderError>(),
             Some(ProviderError::ParseFailed { .. })
