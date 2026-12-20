@@ -34,6 +34,22 @@ struct QuotaData {
 }
 
 #[derive(Deserialize)]
+struct CustomerInfoEnvelope {
+    code: Option<i64>,
+    success: Option<bool>,
+    data: Option<CustomerInfoData>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomerInfoData {
+    email: Option<String>,
+    nick_name: Option<String>,
+    customer_name: Option<String>,
+    phone_number: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Limit {
     /// 窗口种类（`CREDIT_LIMIT` / `TOKENS_LIMIT` / `TIME_LIMIT`）。
     /// 重置周期只看 `unit` / `number`，新种类不能把已知窗口丢掉，所以这里不参与分类。
@@ -247,14 +263,38 @@ fn assign_stable_keys(drafts: Vec<WindowDraft>) -> Vec<QuotaInfo> {
 }
 
 fn normalize_tier(level: Option<String>) -> Option<String> {
-    let level = level
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())?;
+    let level = non_empty_trimmed(level)?;
     let mut chars = level.chars();
     let first = chars.next()?;
     let mut tier = first.to_uppercase().collect::<String>();
     tier.push_str(chars.as_str());
     Some(tier)
+}
+
+/// 从 `/api/biz/customer/getCustomerInfo` 响应提取账号标识（best-effort）。
+///
+/// 优先级：`email`（跳过 `@phone.local` 合成占位邮箱）→ `nickName` → `customerName` → `phoneNumber`。
+pub(super) fn parse_customer_info_account(body: &str) -> Option<String> {
+    let envelope: CustomerInfoEnvelope = serde_json::from_str(body).ok()?;
+    if envelope.success == Some(false)
+        || is_auth_code(envelope.code)
+        || is_rejected_code(envelope.code)
+    {
+        return None;
+    }
+    let data = envelope.data?;
+    let email = non_empty_trimmed(data.email)
+        .filter(|value| !value.to_ascii_lowercase().ends_with("@phone.local"));
+    email
+        .or_else(|| non_empty_trimmed(data.nick_name))
+        .or_else(|| non_empty_trimmed(data.customer_name))
+        .or_else(|| non_empty_trimmed(data.phone_number))
+}
+
+fn non_empty_trimmed(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
@@ -526,5 +566,79 @@ mod tests {
     fn malformed_body_is_parse_failed() {
         let err = parse_quota_response("not-json").unwrap_err();
         assert!(matches!(err, ProviderError::ParseFailed { .. }));
+    }
+
+    #[test]
+    fn customer_info_prefers_real_email_over_name_and_phone() {
+        let body = r#"{
+            "code": 200,
+            "success": true,
+            "data": {
+                "email": " alice@example.com ",
+                "nickName": "Alice",
+                "customerName": "alice_cn",
+                "phoneNumber": "138****1234"
+            }
+        }"#;
+        assert_eq!(
+            parse_customer_info_account(body).as_deref(),
+            Some("alice@example.com")
+        );
+    }
+
+    #[test]
+    fn customer_info_skips_synthetic_phone_local_email() {
+        let body = r#"{
+            "code": 200,
+            "success": true,
+            "data": {
+                "email": "13800001234@phone.local",
+                "nickName": "  ",
+                "customerName": "alice_cn",
+                "phoneNumber": "138****1234"
+            }
+        }"#;
+        assert_eq!(
+            parse_customer_info_account(body).as_deref(),
+            Some("alice_cn")
+        );
+    }
+
+    #[test]
+    fn customer_info_falls_back_through_nickname_customer_name_and_phone() {
+        let with_nick = r#"{"code":200,"success":true,"data":{"email":null,"nickName":"Nick","customerName":"Cust","phoneNumber":"138****1234"}}"#;
+        assert_eq!(
+            parse_customer_info_account(with_nick).as_deref(),
+            Some("Nick")
+        );
+
+        let with_cust = r#"{"code":200,"success":true,"data":{"email":null,"nickName":null,"customerName":"Cust","phoneNumber":"138****1234"}}"#;
+        assert_eq!(
+            parse_customer_info_account(with_cust).as_deref(),
+            Some("Cust")
+        );
+
+        let with_phone = r#"{"code":200,"success":true,"data":{"email":null,"nickName":null,"customerName":"","phoneNumber":"138****1234"}}"#;
+        assert_eq!(
+            parse_customer_info_account(with_phone).as_deref(),
+            Some("138****1234")
+        );
+    }
+
+    #[test]
+    fn customer_info_ignores_error_envelopes_and_malformed_json() {
+        assert_eq!(
+            parse_customer_info_account(
+                r#"{"code":401,"success":false,"data":{"email":"alice@example.com"}}"#
+            ),
+            None
+        );
+        assert_eq!(
+            parse_customer_info_account(
+                r#"{"code":500,"success":true,"data":{"email":"alice@example.com"}}"#
+            ),
+            None
+        );
+        assert_eq!(parse_customer_info_account("not-json"), None);
     }
 }

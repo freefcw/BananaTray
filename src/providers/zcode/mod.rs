@@ -3,8 +3,11 @@ mod client;
 mod parser;
 
 use auth::{resolve_token, GatewayPin, TokenSource, ZCodeCredential};
-use client::{fetch_quota, CHINA_QUOTA_URL, GLOBAL_QUOTA_URL};
-use parser::{parse_quota_response, QuotaSnapshot};
+use client::{
+    fetch_customer_info, fetch_quota, CHINA_CUSTOMER_INFO_URL, CHINA_QUOTA_URL,
+    GLOBAL_CUSTOMER_INFO_URL, GLOBAL_QUOTA_URL,
+};
+use parser::{parse_customer_info_account, parse_quota_response, QuotaSnapshot};
 
 use super::{
     AiProvider, ProviderCapabilities, ProviderError, ProviderExecutionContext, ProviderResult,
@@ -78,12 +81,15 @@ impl AiProvider for ZCodeProvider {
             credential.source.log_label(),
             gateway_log_label(credential.gateway)
         );
-        let snapshot = load_snapshot(credential.gateway, |url| {
+        let (resolved_gateway, snapshot) = load_snapshot(credential.gateway, |url| {
             fetch_quota(url, &credential.token)
         })?;
+        let account_email = resolve_account_identity(resolved_gateway, |url| {
+            fetch_customer_info(url, &credential.token)
+        });
         Ok(RefreshData::with_account(
             snapshot.quotas,
-            None,
+            account_email,
             snapshot.tier,
         ))
     }
@@ -140,27 +146,53 @@ fn gateway_log_label(gateway: GatewayPin) -> &'static str {
     }
 }
 
-fn quota_urls(gateway: GatewayPin) -> &'static [&'static str] {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResolvedGateway {
+    Global,
+    China,
+}
+
+impl ResolvedGateway {
+    const fn quota_url(self) -> &'static str {
+        match self {
+            Self::Global => GLOBAL_QUOTA_URL,
+            Self::China => CHINA_QUOTA_URL,
+        }
+    }
+
+    const fn customer_info_url(self) -> &'static str {
+        match self {
+            Self::Global => GLOBAL_CUSTOMER_INFO_URL,
+            Self::China => CHINA_CUSTOMER_INFO_URL,
+        }
+    }
+}
+
+fn gateway_candidates(gateway: GatewayPin) -> &'static [ResolvedGateway] {
     match gateway {
-        GatewayPin::Global => &[GLOBAL_QUOTA_URL],
-        GatewayPin::China => &[CHINA_QUOTA_URL],
-        GatewayPin::Auto => &[GLOBAL_QUOTA_URL, CHINA_QUOTA_URL],
+        GatewayPin::Global => &[ResolvedGateway::Global],
+        GatewayPin::China => &[ResolvedGateway::China],
+        GatewayPin::Auto => &[ResolvedGateway::Global, ResolvedGateway::China],
     }
 }
 
 /// 未指定网关时先问国际站。认证失败或网络失败再试国内站。
 /// 第二次仍连不上时保留第一次的错误，避免把「国际站超时」说成国内站的失败。
-fn load_snapshot<F>(gateway: GatewayPin, mut fetch: F) -> ProviderResult<QuotaSnapshot>
+fn load_snapshot<F>(
+    gateway: GatewayPin,
+    mut fetch: F,
+) -> ProviderResult<(ResolvedGateway, QuotaSnapshot)>
 where
     F: FnMut(&str) -> anyhow::Result<String>,
 {
-    let urls = quota_urls(gateway);
+    let candidates = gateway_candidates(gateway);
     let mut first_transport = None;
-    for (index, url) in urls.iter().enumerate() {
-        let last = index + 1 == urls.len();
+    for (index, candidate) in candidates.iter().copied().enumerate() {
+        let url = candidate.quota_url();
+        let last = index + 1 == candidates.len();
         match fetch(url) {
             Ok(body) => match parse_quota_response(&body) {
-                Ok(snapshot) => return Ok(snapshot),
+                Ok(snapshot) => return Ok((candidate, snapshot)),
                 Err(err) if is_auth_error(&err) && !last => {
                     debug!(
                         target: "providers",
@@ -193,6 +225,32 @@ where
             status: "401".to_string(),
         }))
     }))
+}
+
+/// 使用配额请求命中的同一网关做 best-effort 账号信息查询，失败不影响配额展示。
+fn resolve_account_identity<F>(gateway: ResolvedGateway, fetch_info: F) -> Option<String>
+where
+    F: FnOnce(&str) -> anyhow::Result<String>,
+{
+    match fetch_info(gateway.customer_info_url()) {
+        Ok(body) => {
+            let account = parse_customer_info_account(&body);
+            if account.is_none() {
+                debug!(
+                    target: "providers",
+                    "zcode: customer info response carried no usable account identity"
+                );
+            }
+            account
+        }
+        Err(_) => {
+            debug!(
+                target: "providers",
+                "zcode: customer info request failed, continuing without account identity"
+            );
+            None
+        }
+    }
 }
 
 fn is_auth_error(err: &ProviderError) -> bool {
@@ -230,7 +288,7 @@ mod tests {
     #[test]
     fn auto_gateway_retries_china_after_global_auth_failure() {
         let mut calls = Vec::new();
-        let snapshot = load_snapshot(GatewayPin::Auto, |url| {
+        let (gateway, snapshot) = load_snapshot(GatewayPin::Auto, |url| {
             calls.push(url.to_string());
             if url == GLOBAL_QUOTA_URL {
                 Err(HttpError::HttpStatus { code: 401 }.into())
@@ -239,6 +297,7 @@ mod tests {
             }
         })
         .unwrap();
+        assert_eq!(gateway, ResolvedGateway::China);
         assert_eq!(
             calls,
             vec![GLOBAL_QUOTA_URL.to_string(), CHINA_QUOTA_URL.to_string()]
@@ -251,7 +310,7 @@ mod tests {
     #[test]
     fn auto_gateway_retries_when_the_body_says_unauthorized() {
         let mut calls = 0;
-        let snapshot = load_snapshot(GatewayPin::Auto, |_| {
+        let (gateway, snapshot) = load_snapshot(GatewayPin::Auto, |_| {
             calls += 1;
             if calls == 1 {
                 Ok(r#"{"code":401,"success":false}"#.to_string())
@@ -260,13 +319,14 @@ mod tests {
             }
         })
         .unwrap();
+        assert_eq!(gateway, ResolvedGateway::China);
         assert_eq!(calls, 2);
         assert_eq!(snapshot.quotas.len(), 2);
     }
 
     #[test]
     fn auto_gateway_retries_china_after_global_timeout() {
-        let snapshot = load_snapshot(GatewayPin::Auto, |url| {
+        let (gateway, snapshot) = load_snapshot(GatewayPin::Auto, |url| {
             if url == GLOBAL_QUOTA_URL {
                 Err(HttpError::Timeout.into())
             } else {
@@ -274,8 +334,35 @@ mod tests {
             }
         })
         .unwrap();
+        assert_eq!(gateway, ResolvedGateway::China);
         assert_eq!(snapshot.quotas.len(), 2);
         assert_eq!(snapshot.quotas[0].label_spec, QuotaLabelSpec::Session);
+    }
+
+    #[test]
+    fn resolve_account_identity_uses_matched_gateway_url() {
+        let mut called = None;
+        let account = resolve_account_identity(ResolvedGateway::China, |url| {
+            called = Some(url.to_string());
+            Ok(r#"{"code":200,"success":true,"data":{"customerName":"alice_cn"}}"#.to_string())
+        });
+        assert_eq!(called.as_deref(), Some(CHINA_CUSTOMER_INFO_URL));
+        assert_eq!(account.as_deref(), Some("alice_cn"));
+
+        let mut global_called = None;
+        let global_account = resolve_account_identity(ResolvedGateway::Global, |url| {
+            global_called = Some(url.to_string());
+            Ok(r#"{"code":200,"success":true,"data":{"email":"alice@example.com"}}"#.to_string())
+        });
+        assert_eq!(global_called.as_deref(), Some(GLOBAL_CUSTOMER_INFO_URL));
+        assert_eq!(global_account.as_deref(), Some("alice@example.com"));
+    }
+
+    #[test]
+    fn resolve_account_identity_swallows_errors_as_none() {
+        let account =
+            resolve_account_identity(ResolvedGateway::Global, |_| Err(HttpError::Timeout.into()));
+        assert_eq!(account, None);
     }
 
     #[test]

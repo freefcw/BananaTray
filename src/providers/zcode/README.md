@@ -44,9 +44,15 @@ ZCode 端内还有两种可手动使用的重置卡，和上面的周期重置�
 
 ## 请求
 
-- 国际站：`GET https://api.z.ai/api/monitor/usage/quota/limit`
-- 国内站：`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
-- `Authorization: Bearer <api_key>`
+- 配额接口：
+  - 国际站：`GET https://api.z.ai/api/monitor/usage/quota/limit`
+  - 国内站：`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
+- 账号信息接口（best-effort，独立 3 秒超时，仅在配额请求成功后对命中的同一网关发起）：
+  - 国际站：`GET https://api.z.ai/api/biz/customer/getCustomerInfo`
+  - 国内站：`GET https://open.bigmodel.cn/api/biz/customer/getCustomerInfo`
+- 公共请求头：`Authorization: Bearer <api_key>`
+
+账号标识按 `email`（跳过 `@phone.local` 合成占位邮箱）→ `nickName` → `customerName` → `phoneNumber` 提取并写入 `account_email`。该请求失败或无可用字段时静默降级为 `None`，不影响配额刷新。
 
 网关：
 
@@ -78,6 +84,6 @@ ZCode 端内还有两种可手动使用的重置卡，和上面的周期重置�
 ## 模块
 
 - `auth.rs`：凭据顺序、网关选择、本地 JSON
-- `client.rs`：两个官方配额 URL 和 Bearer GET
-- `parser.rs`：按重置窗口解析响应
-- `mod.rs`：元数据、设置页 token 面板、跨网关重试
+- `client.rs`：官方配额与账号信息 URL 及 Bearer GET
+- `parser.rs`：按重置窗口解析配额响应，以及 `getCustomerInfo` 账号标识解析
+- `mod.rs`：元数据、设置页 token 面板、跨网关重试、best-effort 账号信息补充
