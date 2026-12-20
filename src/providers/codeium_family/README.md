@@ -1,8 +1,8 @@
 # src/providers/codeium_family/
 
-Cognition 系 Provider 的共享底层实现。
+Codeium/Cognition 系本地 source primitive 实现（当前由 **Devin (`windsurf`)** 使用；Antigravity 已迁移至独立的 standalone Hub + `agy` CLI 架构，不再依赖本模块）。
 
-这里故意只放 **Antigravity / Devin** 都会长期复用的本地 source primitive，不负责完整的 source orchestration。
+这里只放本地 source primitive，不负责完整的 source orchestration。
 
 ## 架构
 
@@ -45,18 +45,14 @@ Devin 专属的云端 seat management API 实现不在这里，而在 `src/provi
 当前的 source orchestration 明确收回到 provider facade：
 
 ```text
-Antigravity
-  refresh()
-    ├─→ antigravity::cloud_source::fetch_refresh_data()  # macOS 云端 quota API
-    ├─→ codeium_family::refresh_live()
-    └─→ codeium_family::refresh_cache()
-
 Devin
   refresh()
     ├─→ windsurf::seat_source::fetch_refresh_data()  # daily / weekly / overage balance
     ├─→ codeium_family::refresh_live()
     └─→ codeium_family::refresh_cache()              # fallback / missing weekly补齐
 ```
+
+（Antigravity 已迁移至独立的 `src/providers/antigravity/`：`hub_source -> cli_source`，不再走本模块。）
 
 这样拆的原因是：
 
@@ -75,7 +71,6 @@ source、fallback 或合并结果，因此不改变 provider-owned orchestration
 - `local cache`
 - `seat api`
 - `seat api + local cache`
-- `antigravity cloud`（属 Antigravity facade 的 `cloud_source`，非共享层）
 
 `spec.source_label` 只是静态兜底文案；Devin 当前使用 `"local/cloud fallback"` 作为默认说明。Seat API 的运行时来源展示为 Devin Cloud（或 Devin Cloud + Local cache）。
 
