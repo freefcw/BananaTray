@@ -193,6 +193,7 @@ pub(super) fn oauth_login_finished(
         Err(err) => {
             let account_err = match err {
                 OAuthFlowError::PortBusy => AccountError::OAuthPortBusy,
+                OAuthFlowError::GeminiClientConfig => AccountError::GeminiClientConfig,
                 _ => AccountError::OAuthFailed,
             };
             if let Modal::AccountForm {
@@ -1138,6 +1139,45 @@ mod tests {
         reduce(&mut s, AppAction::BeginDeleteAccount(id));
         assert!(!s.settings_ui.provider_quota_card_style_dropdown_open);
         assert!(s.settings_ui.token_editing_provider.is_none());
+    }
+
+    #[test]
+    fn gemini_client_config_error_clears_oauth_waiting_state_and_url() {
+        let mut gemini = make_test_provider(ProviderKind::Gemini, ConnectionStatus::Disconnected);
+        gemini.extra_auth_methods = vec![AuthMethod::OAuth];
+        let mut s = AppSession::new(AppSettings::default(), vec![gemini]);
+        reduce(&mut s, AppAction::BeginAddAccount(ProviderKind::Gemini));
+        reduce(
+            &mut s,
+            AppAction::StartOAuthLogin {
+                label: "工作".into(),
+            },
+        );
+        let request_id = s.settings_ui.oauth_login_request_id;
+        reduce(
+            &mut s,
+            AppAction::OAuthLoginUrlReady {
+                request_id,
+                auth_url: "https://example.test/authorize".into(),
+            },
+        );
+        reduce(
+            &mut s,
+            AppAction::OAuthLoginFinished {
+                request_id,
+                result: Err(OAuthFlowError::GeminiClientConfig),
+            },
+        );
+        assert!(matches!(
+            &s.settings_ui.modal,
+            Modal::AccountForm {
+                oauth_login_request_id: None,
+                oauth_login_url: None,
+                saving: false,
+                error: Some(AccountError::GeminiClientConfig),
+                ..
+            }
+        ));
     }
 
     #[test]

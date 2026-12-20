@@ -163,6 +163,8 @@ git push origin v0.1.0
 - **macOS**: `~/Library/Application Support/BananaTray/settings.json`
 - **Linux**: `$XDG_CONFIG_HOME/bananatray/settings.json`（默认 `~/.config/bananatray/settings.json`）
 
+为额外的 Gemini 账号使用浏览器登录前，请将 Google **桌面应用** OAuth 客户端 JSON 保存为与 `settings.json` 同目录的 `gemini-oauth-client.json`，并将权限设为 `0600`。默认 Gemini CLI 账号和已包含完整客户端凭证的 CPA 账号无需此文件。详见 [Gemini 浏览器登录](docs/providers.md#gemini-浏览器登录)。
+
 ## 日志
 
 运行时日志使用 `fern`，双输出（标准输出 + 文件）：

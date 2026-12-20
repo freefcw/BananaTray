@@ -98,6 +98,17 @@
 - **身份守卫**：每个条目在首次成功刷新时把观测到的 `account_email` 绑定为身份基线；之后观测到不同身份视为"登录已切换"——该样本**不写历史、不触发配额告警**，并发送一次切换通知（持续切换不重复打扰），身份恢复后自动解除并恢复写入。拿不到远端身份信号的来源（纯密钥型）不参与守卫。守卫基线只在内存中维护：重新登录回原绑定的账号会自动解除；要**接受新身份继续记录**（或 provider 侧邮箱表示变化造成误报）时，重启应用后按首次观测重新绑定是唯一重置手段。
 - 账号实例删除会连带清掉 `auth/{provider}-{slug}.json` 或 `credentials.json` 中对应实例的凭证并落盘；启动时也会按 `provider.accounts` 修剪 `credentials.json` 中已不存在的密钥以及 `auth/` 目录中的孤儿 OAuth JSON 文件（覆盖手改 `settings.json` 删除账号的路径）。
 
+### Gemini 浏览器登录
+
+在 Google Cloud 中下载你有权使用的 **桌面应用** OAuth 客户端 JSON，重命名为 `gemini-oauth-client.json`，将权限设为 `0600`。将文件保存在 BananaTray 配置目录的根目录，与 `settings.json` 放在一起。请勿放入会自动清理的 `auth/` 目录或提交到仓库。
+
+- macOS 使用 `~/Library/Application Support/BananaTray/gemini-oauth-client.json`。
+- Linux 使用 `$XDG_CONFIG_HOME/bananatray/gemini-oauth-client.json`，默认在 `~/.config/bananatray/` 下。
+
+应用每次登录时读取 `installed.client_id` 和 `installed.client_secret`。缺少文件、格式错误或字段为空时，应用会在打开浏览器前提示修正配置。保存文件后直接重试即可。默认 Gemini CLI 账号不受此设置影响。
+
+登录成功后，客户端凭证随账号保存在私有 CPA 文件中。刷新优先使用账号自带的完整凭证。导入文件缺少凭证时，请提供签发该令牌的同一客户端配置。已有字段与本机配置不符时，应用会停止本次续期，避免混用。更换客户端后需要重新登录才能切换已有账号。
+
 ## Provider Capability
 
 `ProviderCapabilities::provider_capability()` 用来声明 provider 的产品语义层级，而不只是“能不能调用 `refresh(ctx)`”。

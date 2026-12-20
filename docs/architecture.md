@@ -179,6 +179,8 @@
 - `credentials.json` — 专门承载 `AuthSource::Key` 账号实例的密钥，磁盘结构为 `entries["{id_key}"].token`，`{id_key}#token` 仅为刷新配置快照中的键；文件缺失或损坏按空存储处理，不阻断启动——损坏文件会备份为 `credentials.json.corrupt-{ts}` 后移出加载路径，避免后续保存覆盖原始内容。
 - `auth/{provider}-{slug}.json`（目录权限 `0700`）— 专门承载 `AuthSource::OAuth` 账号实例的 CPA（CLIProxyAPI）兼容 OAuth 凭证 JSON（支持应用内 OAuth PKCE 浏览器登录与手动导入 CPA JSON，由 BananaTray 独立续期并原子写回）。
 
+Gemini 浏览器登录还会读取与 `settings.json` 同目录的 `gemini-oauth-client.json`。该文件由用户提供，独立于账号存储和孤儿文件清理。客户端凭证的选择与刷新规则见 [Gemini 浏览器登录](providers.md#gemini-浏览器登录)。
+
 启动时按 `provider.accounts` 修剪 `credentials.json` 中不再需要的密钥以及 `auth/` 目录中的孤儿 OAuth JSON 文件（覆盖已删除账号、已下线旧来源条目或手改 `settings.json` 的路径）。账号实例的非密钥元数据（id / provider / label / source）存 `settings.json` 的 `provider.accounts`。
 
 - macOS: `~/Library/Application Support/BananaTray/settings.json`

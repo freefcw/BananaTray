@@ -38,6 +38,7 @@ pub enum AccountError {
     OAuthImport,
     OAuthProviderMismatch,
     OAuthPortBusy,
+    GeminiClientConfig,
     OAuthFailed,
     Save,
 }
@@ -50,6 +51,7 @@ impl AccountError {
             Self::OAuthImport => "provider.accounts.error_oauth_import",
             Self::OAuthProviderMismatch => "provider.accounts.error_oauth_provider_mismatch",
             Self::OAuthPortBusy => "provider.accounts.error_oauth_port_busy",
+            Self::GeminiClientConfig => "provider.accounts.error_gemini_client_config",
             Self::OAuthFailed => "provider.accounts.error_oauth_failed",
             Self::Save => "provider.accounts.error_save",
         }

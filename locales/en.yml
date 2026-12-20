@@ -684,6 +684,7 @@ provider.accounts.error_invalid: "Enter a name and check the authentication sett
 provider.accounts.error_oauth_import: "Enter valid CPA OAuth JSON or a readable .json file path."
 provider.accounts.error_oauth_provider_mismatch: "The imported OAuth JSON belongs to a different provider."
 provider.accounts.error_oauth_port_busy: "The local OAuth callback port is already in use. Close any active CLI login and try again."
+provider.accounts.error_gemini_client_config: "Save the Google desktop app OAuth client JSON as gemini-oauth-client.json in the BananaTray configuration folder, then try again."
 provider.accounts.error_oauth_failed: "OAuth sign-in did not complete. Try again or import a CPA JSON file."
 provider.accounts.error_save: "Could not save the account changes. Try again."
 provider.accounts.error_token: "Enter an API key for this account."

@@ -163,6 +163,8 @@ Settings are persisted as JSON:
 - **macOS**: `~/Library/Application Support/BananaTray/settings.json`
 - **Linux**: `$XDG_CONFIG_HOME/bananatray/settings.json` (default `~/.config/bananatray/settings.json`)
 
+To sign in to an additional Gemini account in the browser, save your Google **Desktop app** OAuth client JSON as `gemini-oauth-client.json` next to `settings.json` and set its permissions to `0600`. The default Gemini CLI account and imported CPA accounts with their own client credentials work without this file.
+
 ## Logging
 
 Runtime logs use `fern` with dual output (stdout + file):
