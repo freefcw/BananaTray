@@ -210,6 +210,12 @@ struct CompactHarness {
     style: QuotaCardStyle,
     quota_views: Vec<QuotaDisplayViewState>,
     width: f32,
+    chart: Option<HistoryChartView>,
+    expanded: bool,
+    toggles: Option<Rc<Cell<usize>>>,
+    hides: Option<Rc<Cell<usize>>>,
+    /// `false` 时即使有 chart 也不挂 `on_toggle`（设置页预览场景）。
+    clickable: bool,
 }
 
 impl Render for CompactHarness {
@@ -218,12 +224,36 @@ impl Render for CompactHarness {
         let rows: Vec<_> = self
             .quota_views
             .iter()
-            .map(|quota_view| CompactQuotaRow {
-                quota_view,
-                on_hide: quota_view.hideable.then(|| {
-                    Box::new(|_: &gpui::MouseDownEvent, _: &mut Window, _: &mut gpui::App| {})
-                        as super::QuotaHideHandler
-                }),
+            .map(|quota_view| {
+                let history = self
+                    .chart
+                    .as_ref()
+                    .filter(|chart| chart.quota_key == quota_view.quota.stable_key)
+                    .map(|chart| QuotaCardHistory {
+                        chart,
+                        expanded: self.expanded,
+                        on_toggle: self
+                            .toggles
+                            .clone()
+                            .filter(|_| self.clickable)
+                            .map(counter_handler),
+                    });
+                CompactQuotaRow {
+                    quota_view,
+                    on_hide: quota_view.hideable.then(|| {
+                        self.hides.clone().map_or_else(
+                            || {
+                                Box::new(
+                                    |_: &gpui::MouseDownEvent,
+                                     _: &mut Window,
+                                     _: &mut gpui::App| {},
+                                ) as super::QuotaHideHandler
+                            },
+                            counter_hide_handler,
+                        )
+                    }),
+                    history,
+                }
             })
             .collect();
         // 迷你卡逐条渲染并加卡间 spacer，其余合并卡样式一张卡装全部行。
@@ -287,6 +317,11 @@ fn measured_compact_height(cx: &mut TestAppContext, style: QuotaCardStyle, rows:
             style,
             quota_views,
             width: CARD_TEST_WIDTH,
+            chart: None,
+            expanded: false,
+            toggles: None,
+            hides: None,
+            clickable: true,
         });
     cx.update(|window, cx| window.draw(cx).clear());
     let bounds = cx
@@ -352,6 +387,61 @@ fn quota_card_mini_height_matches_popup_layout(cx: &mut TestAppContext) {
     }
 }
 
+/// 单条配额（stable_key = "session"）带可选折线的实测高度。
+fn measured_compact_history_height(
+    cx: &mut TestAppContext,
+    style: QuotaCardStyle,
+    chart: Option<&HistoryChartView>,
+    expanded: bool,
+) -> f32 {
+    let chart = chart.cloned();
+    let (_harness, cx): (Entity<CompactHarness>, &mut VisualTestContext) =
+        cx.add_window_view(move |_, _| CompactHarness {
+            style,
+            quota_views: vec![quota_view()],
+            width: CARD_TEST_WIDTH,
+            chart,
+            expanded,
+            toggles: None,
+            hides: None,
+            clickable: true,
+        });
+    cx.update(|window, cx| window.draw(cx).clear());
+    let bounds = cx
+        .debug_bounds("quota-card-under-test")
+        .expect("missing debug bounds for quota-card-under-test");
+    f32::from(bounds.size.height)
+}
+
+/// 省空间样式：有折线未展开与无折线高度一致；展开后在该配额下方追加折线，
+/// 增量恰为 `CARD_HISTORY_EXTRA`。
+#[gpui::test]
+fn quota_card_compact_family_history_expands_in_place(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    let chart = chart_view();
+    for style in [
+        QuotaCardStyle::Compact,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Mini,
+    ] {
+        let no_chart = measured_compact_history_height(cx, style, None, false);
+        let collapsed = measured_compact_history_height(cx, style, Some(&chart), false);
+        let expanded = measured_compact_history_height(cx, style, Some(&chart), true);
+        assert!(
+            (collapsed - no_chart).abs() <= 0.5,
+            "[{style:?}] collapsed extra {} != 0",
+            collapsed - no_chart
+        );
+        assert!(
+            (expanded - collapsed - PopupLayout::CARD_HISTORY_EXTRA).abs() <= 0.5,
+            "[{style:?}] expand extra {} != {}",
+            expanded - collapsed,
+            PopupLayout::CARD_HISTORY_EXTRA
+        );
+    }
+}
+
 fn long_quota_views(hideable_first: bool) -> Vec<QuotaDisplayViewState> {
     vec![
         QuotaDisplayViewState {
@@ -410,6 +500,11 @@ fn quota_card_merged_styles_handle_long_labels_and_details_without_overflow(
                 style,
                 quota_views,
                 width: CARD_TEST_WIDTH,
+                chart: None,
+                expanded: false,
+                toggles: None,
+                hides: None,
+                clickable: true,
             });
         test_cx.update(|window, cx| window.draw(cx).clear());
 
@@ -476,6 +571,11 @@ fn quota_card_merged_styles_handle_long_labels_and_details_without_overflow(
                 style,
                 quota_views: narrow_views,
                 width: 251.0,
+                chart: None,
+                expanded: false,
+                toggles: None,
+                hides: None,
+                clickable: true,
             });
         narrow_cx.update(|window, cx| window.draw(cx).clear());
         let narrow_card = narrow_cx
@@ -503,6 +603,74 @@ fn quota_card_merged_styles_handle_long_labels_and_details_without_overflow(
 
 fn draw_once(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear());
+}
+
+/// 省空间四种样式：点条目 / 迷你卡触发展开 toggle；点「隐藏」只触发 hide，不冒泡到 toggle。
+/// 合并卡三样式顺带校验条目容器左右各外扩 6px 且仍在卡片内。
+#[gpui::test]
+fn quota_card_compact_family_click_toggles_and_hide_stops_propagation(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for style in [
+        QuotaCardStyle::Compact,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Mini,
+    ] {
+        let toggles = Rc::new(Cell::new(0usize));
+        let hides = Rc::new(Cell::new(0usize));
+        let mut qv = quota_view();
+        qv.hideable = true;
+        let (_harness, cx): (Entity<CompactHarness>, &mut VisualTestContext) = {
+            let toggles = toggles.clone();
+            let hides = hides.clone();
+            cx.add_window_view(move |_, _| CompactHarness {
+                style,
+                quota_views: vec![qv],
+                width: CARD_TEST_WIDTH,
+                chart: Some(chart_view()),
+                expanded: false,
+                toggles: Some(toggles),
+                hides: Some(hides),
+                clickable: true,
+            })
+        };
+        draw_once(cx);
+
+        if style != QuotaCardStyle::Mini {
+            // 行内容原位于 card 内边距 16px + 边框 1px = +17；条目负 margin 外扩 6px
+            // → item 应在 card ±11，且行内容位置不变（item 内补 6px 抵消）。
+            let item = cx
+                .debug_bounds("quota-row-item-session")
+                .expect("missing item bounds");
+            let card = cx
+                .debug_bounds("quota-card-under-test")
+                .expect("missing card bounds");
+            assert!(
+                (f32::from(item.left()) - f32::from(card.left()) - 11.0).abs() <= 0.5,
+                "[{style:?}] item 未左扩到 card+11: item={item:?} card={card:?}"
+            );
+            assert!(
+                (f32::from(card.right()) - f32::from(item.right()) - 11.0).abs() <= 0.5,
+                "[{style:?}] item 未右扩到 card-11: item={item:?} card={card:?}"
+            );
+        }
+
+        let label = cx
+            .debug_bounds("quota-row-label-session")
+            .expect("missing label bounds");
+        cx.simulate_click(label.center(), Modifiers::none());
+        draw_once(cx);
+        assert_eq!(toggles.get(), 1, "[{style:?}] 点条目未触发 toggle");
+        assert_eq!(hides.get(), 0, "[{style:?}] 点条目误触 hide");
+
+        let hide = cx
+            .debug_bounds("quota-row-hide-session")
+            .expect("missing hide button bounds");
+        cx.simulate_click(hide.center(), Modifiers::none());
+        draw_once(cx);
+        assert_eq!(hides.get(), 1, "[{style:?}] 点「隐藏」未触发 hide");
+        assert_eq!(toggles.get(), 1, "[{style:?}] 点「隐藏」冒泡到 toggle");
+    }
 }
 
 /// 线条 / 圆圈：整张卡可点放大折线；点卡头「隐藏」只触发 hide。
@@ -545,4 +713,32 @@ fn quota_card_bar_ring_whole_card_click_and_hide_stops_propagation(cx: &mut Test
         assert_eq!(hides.get(), 1, "[{style:?}] 点「隐藏」未触发 hide");
         assert_eq!(toggles.get(), 1, "[{style:?}] 点「隐藏」冒泡到 toggle");
     }
+}
+
+/// 设置页场景：`on_toggle` 为 None 时条目不可点，点击无效果也不 panic。
+#[gpui::test]
+fn quota_card_compact_without_toggle_is_not_clickable(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    let toggles = Rc::new(Cell::new(0usize));
+    let (_harness, cx): (Entity<CompactHarness>, &mut VisualTestContext) = {
+        let toggles = toggles.clone();
+        cx.add_window_view(move |_, _| CompactHarness {
+            style: QuotaCardStyle::Compact,
+            quota_views: vec![quota_view()],
+            width: CARD_TEST_WIDTH,
+            chart: Some(chart_view()),
+            expanded: false,
+            toggles: Some(toggles),
+            hides: None,
+            clickable: false,
+        })
+    };
+    draw_once(cx);
+
+    let label = cx
+        .debug_bounds("quota-row-label-session")
+        .expect("missing label bounds");
+    cx.simulate_click(label.center(), Modifiers::none());
+    draw_once(cx);
+    assert_eq!(toggles.get(), 0);
 }

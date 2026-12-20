@@ -158,21 +158,13 @@ pub fn provider_detail_view_state(
 
     let quota_card_style = session.settings.effective_quota_card_style(id);
 
-    let history_charts = if matches!(
-        quota_card_style,
-        crate::models::QuotaCardStyle::Bar | crate::models::QuotaCardStyle::Ring
-    ) {
-        match &session.popup_history_ui.load {
-            HistoryLoadState::Ready {
-                provider_id, ready, ..
-            } if provider_id == id => super::history::history_charts_view(
-                ready,
-                session.settings.display.quota_display_mode,
-            ),
-            _ => Vec::new(),
+    let history_charts = match &session.popup_history_ui.load {
+        HistoryLoadState::Ready {
+            provider_id, ready, ..
+        } if provider_id == id => {
+            super::history::history_charts_view(ready, session.settings.display.quota_display_mode)
         }
-    } else {
-        Vec::new()
+        _ => Vec::new(),
     };
 
     ProviderDetailViewState::Panel(ProviderPanelViewState {

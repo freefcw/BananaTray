@@ -295,6 +295,7 @@ pub(crate) fn render_quota_card(
             vec![super::quota_compact::CompactQuotaRow {
                 quota_view,
                 on_hide,
+                history,
             }],
             theme,
             display_mode,
@@ -303,6 +304,7 @@ pub(crate) fn render_quota_card(
             vec![super::quota_compact::CompactQuotaRow {
                 quota_view,
                 on_hide,
+                history,
             }],
             theme,
             display_mode,
@@ -311,6 +313,7 @@ pub(crate) fn render_quota_card(
             vec![super::quota_compact::CompactQuotaRow {
                 quota_view,
                 on_hide,
+                history,
             }],
             theme,
             display_mode,
@@ -319,6 +322,7 @@ pub(crate) fn render_quota_card(
             super::quota_compact::CompactQuotaRow {
                 quota_view,
                 on_hide,
+                history,
             },
             theme,
             display_mode,

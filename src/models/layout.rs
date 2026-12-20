@@ -65,7 +65,8 @@ impl PopupLayout {
     ///
     /// 线条样式把折线放在卡片底部：卡片是 `flex_col` + `gap(6)`，多一个图表子节点就多一段
     /// 6px 间距，再加上图表自身高度。圆圈样式平时把折线放在圆环右侧，详情在顶栏，不再加这段；
-    /// 点开放大另加 `expanded_history_extra`。
+    /// 点开放大另加 `expanded_history_extra`。紧凑 / 宽松 / 双行 / 迷你平时不画折线，
+    /// 点开才在该配额条目下追加折线（`mt(6)` + 图表高度），增量同样是这段。
     pub const CARD_HISTORY_EXTRA: f32 = 6.0 + Self::CARD_HISTORY_CHART_HEIGHT;
 
     /// 圆圈样式的圆环直径，也是圆环那一行的高度。

@@ -1013,29 +1013,34 @@ pub fn compute_popup_height(
 /// 托盘配额卡里内嵌折线占用的额外高度。
 ///
 /// 只算当前 provider 页上、可见配额里、至少两个点的序列。加载中、刷新中、
-/// 空状态，以及设置页 / Overview，都不加高。平时只有线条样式为折线加高
-/// （圆圈样式的折线放在圆环右侧，不占新高度）；点开放大时两种样式都在平时
-/// 高度上按被替换那块的差值再加高。放大标记指向一条当前没有折线的配额时不加高。
+/// 空状态，以及设置页 / Overview，都不加高。线条样式平时就为折线加高
+/// （圆圈样式的折线放在圆环右侧，不占新高度）；点开放大时线条 / 圆圈在平时
+/// 高度上按被替换那块的差值再加高，省空间样式平时不画折线、点开才在该配额
+/// 条目下追加一段 `CARD_HISTORY_EXTRA` 的折线。放大标记指向一条当前没有折线
+/// 的配额时不加高。
 fn popup_embedded_history_extra(session: &AppSession) -> f32 {
     let NavTab::Provider(id) = &session.nav.active_tab else {
         return 0.0;
     };
     let card_style = session.settings.effective_quota_card_style(id);
-    // 只有 Bar / Ring 内嵌折线；合并卡与迷你卡一律不加高。
-    if !matches!(card_style, QuotaCardStyle::Bar | QuotaCardStyle::Ring) {
-        return 0.0;
-    }
-    let ring = card_style == QuotaCardStyle::Ring;
-    let collapsed = if ring {
-        0.0
-    } else {
-        crate::models::PopupLayout::CARD_HISTORY_EXTRA
+    use crate::models::PopupLayout as L;
+    // (平时, 展开) 每条有折线配额的增量。
+    let (collapsed, expanded) = match card_style {
+        QuotaCardStyle::Bar => (
+            L::CARD_HISTORY_EXTRA,
+            L::CARD_HISTORY_EXTRA + L::expanded_history_extra(false),
+        ),
+        QuotaCardStyle::Ring => (0.0, L::expanded_history_extra(true)),
+        QuotaCardStyle::Compact
+        | QuotaCardStyle::Cozy
+        | QuotaCardStyle::TwoLine
+        | QuotaCardStyle::Mini => (0.0, L::CARD_HISTORY_EXTRA),
     };
     embedded_history_quota_keys(session)
         .iter()
         .map(|key| {
             if session.is_history_chart_expanded(id, key) {
-                collapsed + crate::models::PopupLayout::expanded_history_extra(ring)
+                expanded
             } else {
                 collapsed
             }

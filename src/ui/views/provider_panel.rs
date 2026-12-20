@@ -185,13 +185,14 @@ impl AppView {
             ProviderBodyViewState::Quotas { quotas, generation } => {
                 use crate::models::QuotaCardStyle as S;
                 match vm.quota_card_style {
-                    // 合并卡样式：全部配额合进一张卡，不渲染内嵌折线。
+                    // 合并卡样式：全部配额合进一张卡，折线点开才画在条目下方。
                     S::Compact | S::Cozy | S::TwoLine => {
                         let rows: Vec<_> = quotas
                             .iter()
                             .map(|quota| crate::ui::widgets::CompactQuotaRow {
                                 quota_view: quota,
                                 on_hide: self.quota_hide_handler(&vm.id, quota),
+                                history: self.quota_history(&vm, quota),
                             })
                             .collect();
                         match vm.quota_card_style {
@@ -213,7 +214,7 @@ impl AppView {
                             S::Bar | S::Ring | S::Mini => unreachable!(),
                         }
                     }
-                    // 迷你卡：逐条半高小卡，同样不渲染内嵌折线。
+                    // 迷你卡：逐条半高小卡，整卡可点开放大折线。
                     S::Mini => {
                         let mut cards = div().flex_col();
                         for (i, quota) in quotas.iter().enumerate() {
@@ -224,6 +225,7 @@ impl AppView {
                                 crate::ui::widgets::CompactQuotaRow {
                                     quota_view: quota,
                                     on_hide: self.quota_hide_handler(&vm.id, quota),
+                                    history: self.quota_history(&vm, quota),
                                 },
                                 &theme,
                                 vm.quota_display_mode,
@@ -237,39 +239,7 @@ impl AppView {
                             if i > 0 {
                                 cards = cards.child(div().h(px(8.0)));
                             }
-                            let history = vm
-                                .history_charts
-                                .iter()
-                                .find(|chart| chart.quota_key == quota.quota.stable_key)
-                                .map(|chart| {
-                                    let expanded = vm
-                                        .expanded_history_keys
-                                        .iter()
-                                        .any(|key| key == &quota.quota.stable_key);
-                                    let state = self.state.clone();
-                                    let provider_id = vm.id.clone();
-                                    let quota_key = quota.quota.stable_key.clone();
-                                    crate::ui::widgets::QuotaCardHistory {
-                                    chart,
-                                    expanded,
-                                    on_toggle: Some(Box::new(
-                                        move |_: &gpui::MouseDownEvent,
-                                              window: &mut gpui::Window,
-                                              cx: &mut gpui::App| {
-                                            crate::bootstrap::dispatch_in_window(
-                                                &state,
-                                                AppAction::ToggleHistoryChartExpanded {
-                                                    provider_id: provider_id.clone(),
-                                                    quota_key: quota_key.clone(),
-                                                },
-                                                window,
-                                                cx,
-                                            );
-                                        },
-                                    )
-                                        as crate::ui::widgets::QuotaChartToggleHandler),
-                                }
-                                });
+                            let history = self.quota_history(&vm, quota);
                             let on_hide = self.quota_hide_handler(&vm.id, quota);
                             cards = cards.child(crate::ui::widgets::render_quota_card(
                                 quota,
@@ -542,6 +512,46 @@ impl AppView {
                 .child(badge),
             None => left,
         }
+    }
+
+    /// 该配额匹配的内嵌折线：有匹配序列时挂上点击放大 / 收起的 dispatch。
+    fn quota_history<'a>(
+        &self,
+        vm: &'a crate::application::ProviderPanelViewState,
+        quota: &crate::application::QuotaDisplayViewState,
+    ) -> Option<crate::ui::widgets::QuotaCardHistory<'a>> {
+        vm.history_charts
+            .iter()
+            .find(|chart| chart.quota_key == quota.quota.stable_key)
+            .map(|chart| {
+                let expanded = vm
+                    .expanded_history_keys
+                    .iter()
+                    .any(|key| key == &quota.quota.stable_key);
+                let state = self.state.clone();
+                let provider_id = vm.id.clone();
+                let quota_key = quota.quota.stable_key.clone();
+                crate::ui::widgets::QuotaCardHistory {
+                    chart,
+                    expanded,
+                    on_toggle: Some(Box::new(
+                        move |_: &gpui::MouseDownEvent,
+                              window: &mut gpui::Window,
+                              cx: &mut gpui::App| {
+                            crate::bootstrap::dispatch_in_window(
+                                &state,
+                                AppAction::ToggleHistoryChartExpanded {
+                                    provider_id: provider_id.clone(),
+                                    quota_key: quota_key.clone(),
+                                },
+                                window,
+                                cx,
+                            );
+                        },
+                    )
+                        as crate::ui::widgets::QuotaChartToggleHandler),
+                }
+            })
     }
 
     /// 配额卡的「隐藏配额」按钮回调：仅 hideable（超额用量余额）配额才有。

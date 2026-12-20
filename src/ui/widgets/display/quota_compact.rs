@@ -1,4 +1,6 @@
-//! 合并卡族配额卡：紧凑 / 宽松 / 双行 / 迷你四种不内嵌折线的省空间样式。
+//! 合并卡族配额卡：紧凑 / 宽松 / 双行 / 迷你四种省空间样式。
+//! 平时不画折线保持行高；条目 / 迷你卡可点，在该配额下方展开一段用量历史折线，
+//! 再点收起（高度增量 `PopupLayout::CARD_HISTORY_EXTRA`）。
 //! 紧凑、宽松、双行把所有可见配额合进一张卡，迷你卡给每条配额一张半高小卡。
 //! 高度模型见 `PopupLayout::{compact,cozy,twoline}_card_height` / `MINI_CARD_HEIGHT`，
 //! 行高 / 间距改动必须与那里的常量保持同步（`quota_card_ui_tests` 会实测校验）。
@@ -7,7 +9,7 @@ use crate::application::{
     format_quota_card_detail_text, format_quota_card_display_text, format_quota_card_has_unit,
     quota_ring_fill_ratio, QuotaDisplayViewState,
 };
-use crate::models::{PopupLayout, QuotaDisplayMode};
+use crate::models::{PopupLayout, QuotaDisplayMode, StatusLevel};
 use crate::theme::Theme;
 use gpui::{
     div, px, relative, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
@@ -15,12 +17,56 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::quota_bar::QuotaHideHandler;
+use super::quota_bar::{QuotaCardHistory, QuotaHideHandler};
 
-/// 紧凑卡的一行：配额视图 + 该行可选的隐藏按钮回调（仅超额用量余额卡）。
+/// 紧凑卡的一行：配额视图 + 该行可选的隐藏按钮回调（仅超额用量余额卡）
+/// + 该配额可选的内嵌折线（点开才画）。
 pub(crate) struct CompactQuotaRow<'a> {
     pub quota_view: &'a QuotaDisplayViewState,
     pub on_hide: Option<QuotaHideHandler>,
+    pub history: Option<QuotaCardHistory<'a>>,
+}
+
+/// 给配额条目容器接折线交互：`on_toggle` 有值时整个容器可点，展开时
+/// 在条目内容下方追加折线（增量恰为 `PopupLayout::CARD_HISTORY_EXTRA`）。
+fn attach_history(
+    container: Stateful<Div>,
+    history: Option<QuotaCardHistory<'_>>,
+    quota_view: &QuotaDisplayViewState,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let Some(history) = history else {
+        return container;
+    };
+    let mut container = container;
+    if let Some(on_toggle) = history.on_toggle {
+        let hover_bg = theme.bg.card_inner_hovered;
+        container = container
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_bg))
+            .on_mouse_down(MouseButton::Left, on_toggle);
+    }
+    if history.expanded {
+        let fill = theme.status_bar_color(quota_view.status_level);
+        let primary_line_color = match quota_view.status_level {
+            StatusLevel::Green => None,
+            StatusLevel::Yellow | StatusLevel::Red => Some(fill),
+        };
+        container = container.child(
+            super::quota_bar::render_history_chart_wrap(&history.chart.quota_key)
+                .mt(px(6.0))
+                .child(super::render_history_line_chart_with_options(
+                    history.chart,
+                    PopupLayout::CARD_HISTORY_PLOT_HEIGHT,
+                    super::HistoryChartOptions {
+                        primary_line_color,
+                        suppress_flat_y_tick: false,
+                    },
+                    theme,
+                )),
+        );
+    }
+    container
 }
 
 /// 一张卡装全部可见配额。
@@ -44,9 +90,42 @@ pub(crate) fn render_compact_quota_card(
         .border_color(theme.border.strong);
 
     for row in rows {
-        card = card.child(render_compact_row(row, display_mode, theme));
+        card = card.child(render_compact_item(row, display_mode, theme));
     }
     card.into_any_element()
+}
+
+/// 条目容器：行 + 可选折线。点展开后折线也包在容器里，再点仍能收起；
+/// 原行固定高度不变，卡 gap 只落在条目之间。容器左右各外扩 / 内缩 6px
+/// （负 margin + padding 抵消，内容与高度不变），让可点时的悬停底色不贴着文字。
+fn quota_item_container(id: String, item_key: String, row_element: Stateful<Div>) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || format!("quota-row-item-{item_key}"))
+        .flex()
+        .flex_col()
+        .rounded(px(6.0))
+        .mx(px(-6.0))
+        .px(px(6.0))
+        .child(row_element)
+}
+
+fn render_compact_item(
+    row: CompactQuotaRow<'_>,
+    display_mode: QuotaDisplayMode,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let CompactQuotaRow {
+        quota_view,
+        on_hide,
+        history,
+    } = row;
+    let item = quota_item_container(
+        format!("quota-compact-item-{}", quota_view.quota.stable_key),
+        quota_view.quota.stable_key.clone(),
+        render_compact_row(quota_view, on_hide, display_mode, theme),
+    );
+    attach_history(item, history, quota_view, theme)
 }
 
 /// 剩余 / 已用显示文本：百分比类配额带 `%`，纯余额 / 积分不带单位。
@@ -78,11 +157,11 @@ const TWOLINE_DETAIL_MAX_RATIO: f32 = 0.50;
 /// 单行配额：[label flex_grow] [detail 淡色限宽] [value 加粗] [小进度条] [可选隐藏按钮]。
 /// 宽度吃紧时 label 与 detail 按自身长度比例共同收缩省略；value / 进度条 / 隐藏按钮不收缩且不溢出。
 fn render_compact_row(
-    row: CompactQuotaRow<'_>,
+    quota_view: &QuotaDisplayViewState,
+    on_hide: Option<QuotaHideHandler>,
     display_mode: QuotaDisplayMode,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let quota_view = row.quota_view;
     let quota = &quota_view.quota;
     let fill = theme.status_bar_color(quota_view.status_level);
     let value_text = quota_value_text(quota, display_mode);
@@ -144,7 +223,7 @@ fn render_compact_row(
             .debug_selector(move || format!("quota-row-bar-{bar_key}")),
     );
 
-    if let Some(on_hide) = row.on_hide {
+    if let Some(on_hide) = on_hide {
         line = line.child(render_hide_button(quota_view, on_hide, theme));
     }
     line
@@ -224,7 +303,11 @@ fn render_hide_button(
             px(10.0),
             theme.text.muted,
         ))
-        .on_mouse_down(MouseButton::Left, on_hide);
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            // 条目可点开放大折线，拦截冒泡防止点「隐藏」触发展开。
+            cx.stop_propagation();
+            on_hide(event, window, cx);
+        });
 
     crate::ui::widgets::with_tooltip(
         ElementId::Name(format!("quota-hide-{}", quota_view.quota.stable_key).into()),
@@ -257,18 +340,37 @@ pub(crate) fn render_cozy_quota_card(
         .border_color(theme.border.strong);
 
     for row in rows {
-        card = card.child(render_cozy_row(row, display_mode, theme));
+        card = card.child(render_cozy_item(row, display_mode, theme));
     }
     card.into_any_element()
 }
 
-/// 宽松单行：[状态点] [label flex_grow] [detail 限宽] [value] [96px 条] [可选隐藏]。
-fn render_cozy_row(
+/// 宽松条目容器：行 + 可选折线，语义同 `render_compact_item`。
+fn render_cozy_item(
     row: CompactQuotaRow<'_>,
     display_mode: QuotaDisplayMode,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let quota_view = row.quota_view;
+    let CompactQuotaRow {
+        quota_view,
+        on_hide,
+        history,
+    } = row;
+    let item = quota_item_container(
+        format!("quota-cozy-item-{}", quota_view.quota.stable_key),
+        quota_view.quota.stable_key.clone(),
+        render_cozy_row(quota_view, on_hide, display_mode, theme),
+    );
+    attach_history(item, history, quota_view, theme)
+}
+
+/// 宽松单行：[状态点] [label flex_grow] [detail 限宽] [value] [96px 条] [可选隐藏]。
+fn render_cozy_row(
+    quota_view: &QuotaDisplayViewState,
+    on_hide: Option<QuotaHideHandler>,
+    display_mode: QuotaDisplayMode,
+    theme: &Theme,
+) -> Stateful<Div> {
     let quota = &quota_view.quota;
     let fill = theme.status_bar_color(quota_view.status_level);
     let detail = format_quota_card_detail_text(quota_view);
@@ -337,7 +439,7 @@ fn render_cozy_row(
         .debug_selector(move || format!("quota-row-bar-{bar_key}")),
     );
 
-    if let Some(on_hide) = row.on_hide {
+    if let Some(on_hide) = on_hide {
         line = line.child(render_hide_button(quota_view, on_hide, theme));
     }
     line
@@ -348,11 +450,11 @@ fn render_cozy_row(
 /// 两行配额组：上行 [状态点] [label flex_grow] [detail 限宽] [可选隐藏]，
 /// 下行 [全宽进度条 flex-1] [value]。双行卡与迷你卡共用这组内容。
 fn render_twoline_group(
-    row: CompactQuotaRow<'_>,
+    quota_view: &QuotaDisplayViewState,
+    on_hide: Option<QuotaHideHandler>,
     display_mode: QuotaDisplayMode,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let quota_view = row.quota_view;
     let quota = &quota_view.quota;
     let fill = theme.status_bar_color(quota_view.status_level);
     let detail = format_quota_card_detail_text(quota_view);
@@ -395,7 +497,7 @@ fn render_twoline_group(
                 .child(detail),
         );
     }
-    if let Some(on_hide) = row.on_hide {
+    if let Some(on_hide) = on_hide {
         line1 = line1.child(render_hide_button(quota_view, on_hide, theme));
     }
 
@@ -462,23 +564,48 @@ pub(crate) fn render_twoline_quota_card(
         .border_color(theme.border.strong);
 
     for row in rows {
-        card = card.child(render_twoline_group(row, display_mode, theme));
+        card = card.child(render_twoline_item(row, display_mode, theme));
     }
     card.into_any_element()
+}
+
+/// 双行条目容器：组 + 可选折线。折线包在组外，不挤进组内 4px gap。
+fn render_twoline_item(
+    row: CompactQuotaRow<'_>,
+    display_mode: QuotaDisplayMode,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let CompactQuotaRow {
+        quota_view,
+        on_hide,
+        history,
+    } = row;
+    let item = quota_item_container(
+        format!("quota-twoline-item-{}", quota_view.quota.stable_key),
+        quota_view.quota.stable_key.clone(),
+        render_twoline_group(quota_view, on_hide, display_mode, theme),
+    );
+    attach_history(item, history, quota_view, theme)
 }
 
 // ── 迷你卡样式 ───────────────────────────────────────────
 
 /// 迷你卡：单条配额的半高小卡，行内容与双行组相同。
-/// 由调用方逐条渲染并用 spacer 分隔（与 Bar/Ring 的卡间节奏一致）。
+/// 整卡可点开放大折线，折线追加在组下方。由调用方逐条渲染并用
+/// spacer 分隔（与 Bar/Ring 的卡间节奏一致）。
 pub(crate) fn render_mini_quota_card(
     row: CompactQuotaRow<'_>,
     theme: &Theme,
     display_mode: QuotaDisplayMode,
 ) -> gpui::AnyElement {
-    div()
+    let CompactQuotaRow {
+        quota_view,
+        on_hide,
+        history,
+    } = row;
+    let card = div()
         .id(ElementId::Name(
-            format!("quota-card-mini-{}", row.quota_view.quota.stable_key).into(),
+            format!("quota-card-mini-{}", quota_view.quota.stable_key).into(),
         ))
         .w_full()
         .flex()
@@ -489,6 +616,11 @@ pub(crate) fn render_mini_quota_card(
         .bg(theme.bg.card_inner)
         .border_1()
         .border_color(theme.border.strong)
-        .child(render_twoline_group(row, display_mode, theme))
-        .into_any_element()
+        .child(render_twoline_group(
+            quota_view,
+            on_hide,
+            display_mode,
+            theme,
+        ));
+    attach_history(card, history, quota_view, theme).into_any_element()
 }

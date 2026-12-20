@@ -31,6 +31,7 @@ pub(in crate::ui::settings_window) fn render_usage_section(
                                 quota_view: quota,
                                 // 设置页已有逐项可见性开关，卡片上不重复放隐藏按钮。
                                 on_hide: None,
+                                history: None,
                             })
                             .collect();
                         let card = match card_style {
@@ -66,6 +67,7 @@ pub(in crate::ui::settings_window) fn render_usage_section(
                                     crate::ui::widgets::CompactQuotaRow {
                                         quota_view: quota,
                                         on_hide: None,
+                                        history: None,
                                     },
                                     theme,
                                     display_mode,

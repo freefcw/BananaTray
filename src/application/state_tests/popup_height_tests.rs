@@ -454,36 +454,52 @@ fn popup_height_expanded_chart_grows_by_replaced_block() {
     assert_eq!(session.popup_height(), ring_collapsed + 49.0);
 }
 
-/// 紧凑样式不内嵌折线：历史就绪 / 点开标记都不改变窗口高度，高度按一张合并卡计算。
+/// 省空间样式平时不画折线、历史就绪不加高；点开某个有折线的 key 后该配额
+/// 下方追加折线，窗口按 `CARD_HISTORY_EXTRA` 加高；标记指向无折线的 key 不加高。
 #[test]
-fn popup_height_compact_style_ignores_history() {
+fn popup_height_compact_family_expands_history_in_place() {
     use crate::models::QuotaCardStyle;
 
-    let mut store = make_store(&[ProviderKind::Claude]);
-    store.providers[0].quotas = vec![
-        QuotaInfo::new("Session", 50.0, 100.0),
-        QuotaInfo::new("Weekly", 20.0, 100.0),
-    ];
-    let mut session = AppSession::new(make_settings(&[ProviderKind::Claude]), store.providers);
-    session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
-    session.settings.display.quota_card_style = QuotaCardStyle::Compact;
+    for style in [
+        QuotaCardStyle::Compact,
+        QuotaCardStyle::Cozy,
+        QuotaCardStyle::TwoLine,
+        QuotaCardStyle::Mini,
+    ] {
+        let mut store = make_store(&[ProviderKind::Claude]);
+        store.providers[0].quotas = vec![
+            QuotaInfo::new("Session", 50.0, 100.0),
+            QuotaInfo::new("Weekly", 20.0, 100.0),
+        ];
+        let mut session = AppSession::new(make_settings(&[ProviderKind::Claude]), store.providers);
+        session.nav.active_tab = NavTab::Provider(pid(ProviderKind::Claude));
+        session.settings.display.quota_card_style = style;
 
-    let id = pid(ProviderKind::Claude);
-    let expected =
-        crate::models::compute_popup_height_detailed(2, true, false, QuotaCardStyle::Compact);
-    assert_eq!(session.popup_height(), expected);
+        let id = pid(ProviderKind::Claude);
+        let base = crate::models::compute_popup_height_detailed(2, true, false, style);
+        assert_eq!(session.popup_height(), base, "{style:?}");
 
-    // 折线就绪也不加高：紧凑卡不渲染内嵌折线。
-    session.popup_history_ui.load = HistoryLoadState::Ready {
-        provider_id: id.clone(),
-        request_id: 1,
-        ready: ready_charts(vec![line_series("session", 3)]),
-    };
-    assert_eq!(session.popup_height(), expected);
+        // 折线就绪不加高：平时不画。
+        session.popup_history_ui.load = HistoryLoadState::Ready {
+            provider_id: id.clone(),
+            request_id: 1,
+            ready: ready_charts(vec![line_series("session", 3)]),
+        };
+        assert_eq!(session.popup_height(), base, "{style:?}");
 
-    // 点开放大标记同样不影响高度。
-    session.toggle_history_chart_expanded(&id, "session");
-    assert_eq!(session.popup_height(), expected);
+        // 点开有折线的配额：按 CARD_HISTORY_EXTRA 加高。
+        session.toggle_history_chart_expanded(&id, "session");
+        assert_eq!(
+            session.popup_height(),
+            base + PopupLayout::CARD_HISTORY_EXTRA,
+            "{style:?}"
+        );
+
+        // 放大标记指向无折线的配额时不加高。
+        session.toggle_history_chart_expanded(&id, "session");
+        session.toggle_history_chart_expanded(&id, "no-chart");
+        assert_eq!(session.popup_height(), base, "{style:?}");
+    }
 }
 
 /// 紧凑样式下空态页（全部配额被隐藏）渲染的是 ~100px 空态卡，
