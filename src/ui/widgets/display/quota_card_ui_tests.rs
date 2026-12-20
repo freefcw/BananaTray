@@ -17,9 +17,11 @@ use crate::models::{
 };
 use crate::theme::Theme;
 use gpui::{
-    div, px, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-    TestAppContext, VisualTestContext, Window,
+    div, point, px, Context, Entity, InteractiveElement, IntoElement, Modifiers, ParentElement,
+    Render, Styled, TestAppContext, VisualTestContext, Window,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// 卡片渲染外层固定宽度，对齐弹窗内容区。
 const CARD_TEST_WIDTH: f32 = 348.0;
@@ -29,6 +31,24 @@ struct CardHarness {
     quota_view: QuotaDisplayViewState,
     chart: Option<HistoryChartView>,
     expanded: bool,
+    toggles: Option<Rc<Cell<usize>>>,
+    hides: Option<Rc<Cell<usize>>>,
+}
+
+fn counter_handler(counter: Rc<Cell<usize>>) -> super::QuotaChartToggleHandler {
+    Box::new(
+        move |_: &gpui::MouseDownEvent, _: &mut Window, _: &mut gpui::App| {
+            counter.set(counter.get() + 1);
+        },
+    )
+}
+
+fn counter_hide_handler(counter: Rc<Cell<usize>>) -> super::QuotaHideHandler {
+    Box::new(
+        move |_: &gpui::MouseDownEvent, _: &mut Window, _: &mut gpui::App| {
+            counter.set(counter.get() + 1);
+        },
+    )
 }
 
 impl Render for CardHarness {
@@ -37,8 +57,9 @@ impl Render for CardHarness {
         let history = self.chart.as_ref().map(|chart| QuotaCardHistory {
             chart,
             expanded: self.expanded,
-            on_toggle: None,
+            on_toggle: self.toggles.clone().map(counter_handler),
         });
+        let on_hide = self.hides.clone().map(counter_hide_handler);
         div().size_full().child(
             div()
                 .w(px(CARD_TEST_WIDTH))
@@ -50,7 +71,7 @@ impl Render for CardHarness {
                     QuotaDisplayMode::Remaining,
                     self.style,
                     history,
-                    None,
+                    on_hide,
                 )),
         )
     }
@@ -128,6 +149,8 @@ fn measured_card_height(
             quota_view: quota_view(),
             chart,
             expanded,
+            toggles: None,
+            hides: None,
         });
     cx.update(|window, cx| window.draw(cx).clear());
     let bounds = cx
@@ -475,5 +498,51 @@ fn quota_card_merged_styles_handle_long_labels_and_details_without_overflow(
                 "[{style:?}/narrow/{key}] bar overflowed narrow card: bar={bar:?} card={narrow_card:?}"
             );
         }
+    }
+}
+
+fn draw_once(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.draw(cx).clear());
+}
+
+/// 线条 / 圆圈：整张卡可点放大折线；点卡头「隐藏」只触发 hide。
+#[gpui::test]
+fn quota_card_bar_ring_whole_card_click_and_hide_stops_propagation(cx: &mut TestAppContext) {
+    let _locale_guard = test_locale_guard("en");
+    for style in [QuotaCardStyle::Bar, QuotaCardStyle::Ring] {
+        let toggles = Rc::new(Cell::new(0usize));
+        let hides = Rc::new(Cell::new(0usize));
+        let (_harness, cx): (Entity<CardHarness>, &mut VisualTestContext) = {
+            let toggles = toggles.clone();
+            let hides = hides.clone();
+            cx.add_window_view(move |_, _| CardHarness {
+                style,
+                quota_view: quota_view(),
+                chart: Some(chart_view()),
+                expanded: false,
+                toggles: Some(toggles),
+                hides: Some(hides),
+            })
+        };
+        draw_once(cx);
+
+        let card = cx
+            .debug_bounds("quota-card-under-test")
+            .expect("missing card bounds");
+        cx.simulate_click(
+            point(card.left() + px(24.0), card.bottom() - px(24.0)),
+            Modifiers::none(),
+        );
+        draw_once(cx);
+        assert_eq!(toggles.get(), 1, "[{style:?}] 点卡片未触发 toggle");
+        assert_eq!(hides.get(), 0, "[{style:?}] 点卡片误触 hide");
+
+        let hide = cx
+            .debug_bounds("quota-card-hide-session")
+            .expect("missing hide button bounds");
+        cx.simulate_click(hide.center(), Modifiers::none());
+        draw_once(cx);
+        assert_eq!(hides.get(), 1, "[{style:?}] 点「隐藏」未触发 hide");
+        assert_eq!(toggles.get(), 1, "[{style:?}] 点「隐藏」冒泡到 toggle");
     }
 }

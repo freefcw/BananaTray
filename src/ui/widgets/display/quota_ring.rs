@@ -12,8 +12,8 @@ use crate::application::{
 use crate::models::{PopupLayout, QuotaDisplayMode, StatusLevel};
 use crate::theme::Theme;
 use gpui::{
-    canvas, div, point, px, relative, Bounds, Div, FontWeight, Hsla, IntoElement, ParentElement,
-    PathBuilder, Pixels, Styled, Window,
+    canvas, div, point, px, relative, Bounds, Div, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, PathBuilder, Pixels, Styled, Window,
 };
 
 /// 圆环卡片把上下内边距收到 10px，给顶栏留位后圆环仍是 80px，整张卡落在 `CARD_HEIGHT` 里。
@@ -48,6 +48,9 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
     let detail_text = format_quota_card_detail_text(quota_view);
     let status_label = format_quota_status_label(quota_view.status_level);
     let hover_bg = theme.bg.card_inner_hovered;
+    let mut history = history;
+    // 整张卡可点放大 / 收起折线。
+    let on_toggle = history.as_mut().and_then(|h| h.on_toggle.take());
     let header_detail = history.is_some().then_some(if !detail_text.is_empty() {
         detail_text.as_str()
     } else {
@@ -63,7 +66,7 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
         StatusLevel::Yellow | StatusLevel::Red => Some(fill),
     };
 
-    let card = super::quota_bar::render_quota_card_frame(quota, theme, hover_bg)
+    let mut card = super::quota_bar::render_quota_card_frame(quota, theme, hover_bg)
         .py(px(RING_PAD_Y))
         .child(super::quota_bar::render_quota_header_row(
             quota_view,
@@ -73,6 +76,11 @@ pub(in crate::ui::widgets::display) fn render_quota_ring(
             theme,
             on_hide,
         ));
+    if let Some(on_toggle) = on_toggle {
+        card = card
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, on_toggle);
+    }
     match history {
         Some(history) if history.expanded => {
             card.child(render_expanded_chart(history, primary_line_color, theme))
@@ -101,7 +109,7 @@ fn render_expanded_chart(
     primary_line_color: Option<Hsla>,
     theme: &Theme,
 ) -> gpui::Stateful<Div> {
-    super::quota_bar::render_history_toggle_wrap(&history.chart.quota_key, history.on_toggle)
+    super::quota_bar::render_history_chart_wrap(&history.chart.quota_key)
         .mt(px(6.0))
         .child(super::render_history_line_chart_with_options(
             history.chart,
@@ -182,12 +190,9 @@ fn render_ring_side(
     let mut side = div().flex_1().min_w_0().flex().flex_col();
     if let Some(history) = history {
         let plot = (RING_SIZE - PopupLayout::CARD_HISTORY_AXIS_CHROME).max(28.0);
-        let chart_wrap = super::quota_bar::render_history_toggle_wrap(
-            &history.chart.quota_key,
-            history.on_toggle,
-        )
-        .h(px(RING_SIZE))
-        .overflow_hidden();
+        let chart_wrap = super::quota_bar::render_history_chart_wrap(&history.chart.quota_key)
+            .h(px(RING_SIZE))
+            .overflow_hidden();
         return side.child(
             chart_wrap.child(super::render_history_line_chart_with_options(
                 history.chart,

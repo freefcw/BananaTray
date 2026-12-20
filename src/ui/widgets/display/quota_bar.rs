@@ -48,18 +48,10 @@ pub(crate) struct QuotaCardHistory<'a> {
 /// 折线点开放大 / 收起的点击回调。
 pub(crate) type QuotaChartToggleHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
-/// 内嵌折线的外层：`on_toggle` 有值时整块可点，放大 / 收起。
-pub(in crate::ui::widgets::display) fn render_history_toggle_wrap(
-    quota_key: &str,
-    on_toggle: Option<QuotaChartToggleHandler>,
-) -> Stateful<Div> {
-    let wrap = div().id(ElementId::Name(format!("quota-history-{quota_key}").into()));
-    match on_toggle {
-        Some(on_toggle) => wrap
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, on_toggle),
-        None => wrap,
-    }
+/// 内嵌折线的外层：只带稳定 id，点击放大 / 收起由卡片统一处理，
+/// 避免点折线时冒泡再触发一次 toggle。
+pub(in crate::ui::widgets::display) fn render_history_chart_wrap(quota_key: &str) -> Stateful<Div> {
+    div().id(ElementId::Name(format!("quota-history-{quota_key}").into()))
 }
 
 pub(in crate::ui::widgets::display) fn render_quota_header_row(
@@ -86,6 +78,7 @@ pub(in crate::ui::widgets::display) fn render_quota_header_row(
     if let Some(on_hide) = on_hide {
         // 16px 与状态徽标同高，不改变卡片高度，弹窗高度计算不受影响。
         let hover_bg = theme.bg.card_inner_hovered;
+        let hide_key = quota_view.quota.stable_key.clone();
         let button = div()
             .w(px(16.0))
             .h(px(16.0))
@@ -94,13 +87,18 @@ pub(in crate::ui::widgets::display) fn render_quota_header_row(
             .justify_center()
             .rounded(px(4.0))
             .cursor_pointer()
+            .debug_selector(move || format!("quota-card-hide-{hide_key}"))
             .hover(move |style| style.bg(hover_bg))
             .child(crate::ui::widgets::render_svg_icon(
                 "src/icons/close.svg",
                 px(10.0),
                 theme.text.muted,
             ))
-            .on_mouse_down(MouseButton::Left, on_hide);
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                // 卡片整体可点开放大折线，拦截冒泡防止点「隐藏」触发展开。
+                cx.stop_propagation();
+                on_hide(event, window, cx);
+            });
         trailing = trailing.child(crate::ui::widgets::with_tooltip(
             ElementId::Name(format!("quota-hide-{}", quota_view.quota.stable_key).into()),
             &t!("tooltip.hide_quota"),
@@ -331,7 +329,7 @@ pub(crate) fn render_quota_card(
 /// Lumina Bar 风格的 quota 卡片。
 ///
 /// `history` 有值时把折线画在卡片底部，不再另起标题。
-/// 点击折线可放大 / 收起（`on_toggle` 有值时）：放大后折线变成一张卡的高度，
+/// 整张卡可点放大 / 收起（`on_toggle` 有值时）：放大后折线变成一张卡的高度，
 /// 其余行不变；高度增量见 `PopupLayout::CARD_HISTORY_EXTRA` /
 /// `PopupLayout::expanded_history_extra`。
 fn render_quota_bar(
@@ -353,6 +351,8 @@ fn render_quota_bar(
     let has_unit = format_quota_card_has_unit(q);
     let detail_text = format_quota_card_detail_text(quota_view);
     let hover_bg = theme.bg.card_inner_hovered;
+    let mut history = history;
+    let on_toggle = history.as_mut().and_then(|h| h.on_toggle.take());
     let mut card = render_quota_card_frame(q, theme, hover_bg)
         .child(render_quota_header_row(
             quota_view,
@@ -373,13 +373,19 @@ fn render_quota_bar(
         })
         .child(render_quota_detail_row(&detail_text, theme));
 
+    if let Some(on_toggle) = on_toggle {
+        card = card
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, on_toggle);
+    }
+
     if let Some(history) = history {
         let plot_height = if history.expanded {
             PopupLayout::CARD_HISTORY_EXPANDED_PLOT_HEIGHT
         } else {
             PopupLayout::CARD_HISTORY_PLOT_HEIGHT
         };
-        let chart_wrap = render_history_toggle_wrap(&q.stable_key, history.on_toggle).mt(px(6.0));
+        let chart_wrap = render_history_chart_wrap(&q.stable_key).mt(px(6.0));
         let primary_line_color = match status {
             StatusLevel::Green => None,
             StatusLevel::Yellow | StatusLevel::Red => Some(fill_color),
